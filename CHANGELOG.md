@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.0](https://github.com/cristiancastineiras/AppStack/compare/v1.2.0...v1.3.0) (2026-12-25)
+
+
+### Features
+
+* **app:** display architecture information in application about dialog ([74b3d45](https://github.com/cristiancastineiras/AppStack/commit/74b3d45363f4a788c3c93ee920a72af4ca1f80ed))
+* **build:** enhance build scripts to support cross-compilation for x64, x86, and ARM64 ([74b3d45](https://github.com/cristiancastineiras/AppStack/commit/74b3d45363f4a788c3c93ee920a72af4ca1f80ed))
+* **ci:** add multi-architecture build support for Windows in CI workflows ([74b3d45](https://github.com/cristiancastineiras/AppStack/commit/74b3d45363f4a788c3c93ee920a72af4ca1f80ed))
+* **docs:** add comprehensive technical reference for AppStack ([6b2a793](https://github.com/cristiancastineiras/AppStack/commit/6b2a7939c2b547794907889724d6033b1254cf03))
+* **docs:** update CONTRIBUTING and REFERENCE documentation; add README file with project overview and features ([6da358b](https://github.com/cristiancastineiras/AppStack/commit/6da358b048b283cb1275b8dac8004cc551b531f5))
+* **images:** add various images and screenshots for documentation and demo purposes ([6da358b](https://github.com/cristiancastineiras/AppStack/commit/6da358b048b283cb1275b8dac8004cc551b531f5))
+* **main:** add popup animations, hover opening and stacked icons ([0f2b777](https://github.com/cristiancastineiras/AppStack/commit/0f2b77786e816a7e6c559e1cb71ed6675ab0b729))
+* **release:** implement architecture-specific asset handling for releases ([74b3d45](https://github.com/cristiancastineiras/AppStack/commit/74b3d45363f4a788c3c93ee920a72af4ca1f80ed))
+
+
+### Bug Fixes
+
+* **docs:** update README with new portable and installer naming conventions for x64, x86, and ARM64 ([74b3d45](https://github.com/cristiancastineiras/AppStack/commit/74b3d45363f4a788c3c93ee920a72af4ca1f80ed))
+
 ## [1.2.0](https://github.com/cristiancastineiras/AppStack/compare/v1.1.0...v1.2.0) (2026-10-29)
 
 
