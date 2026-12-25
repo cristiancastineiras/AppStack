@@ -150,9 +150,19 @@ pub fn run() -> Result<(), String> {
     options.request.x = left;
     options.request.y = top;
     if options.help {
+        let arch = if cfg!(target_arch = "x86_64") {
+            "x64"
+        } else if cfg!(target_arch = "x86") {
+            "x86"
+        } else if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "unknown"
+        };
         println!(
-            "AppStack {}\n\nappstack [--group ID|NAME] [--edit ID|NAME] [--launch-all ID|NAME]\n         [--silent] [--quit] [--portable] [--data-dir DIRECTORY]\n         [--check] [--list]",
-            update::CURRENT
+            "AppStack {} ({})\n\nappstack [--group ID|NAME] [--edit ID|NAME] [--launch-all ID|NAME]\n         [--silent] [--quit] [--portable] [--data-dir DIRECTORY]\n         [--check] [--list]",
+            update::CURRENT,
+            arch
         );
         return Ok(());
     }

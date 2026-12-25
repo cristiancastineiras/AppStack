@@ -1,7 +1,7 @@
 # Every push to main updates a release pull request with the next version and its
 # changelog, built from Conventional Commit messages (feat:, fix:, feat!:). Merging that
 # pull request tags the version, publishes the GitHub release and attaches the installer
-# and the portable executable, which is what AppStack's updater downloads.
+# and portable executable for x64, x86 and ARM64.
 name: Release
 
 on:
@@ -29,18 +29,62 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.created == 'true'
     runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: x86
+            target: i686-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}
       - name: Install NSIS
+        if: matrix.arch == 'x64'
         run: |
           $nsis = "${env:ProgramFiles(x86)}\NSIS"
           if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis --no-progress -y }
           Add-Content $env:GITHUB_PATH $nsis
-      - name: Build installer and portable executable
-        run: .\scripts\package.ps1 -SkipChecks
-      - name: Attach them to the release
+      - name: Build and package
+        run: .\scripts\package.ps1 -SkipChecks -Arch ${{ matrix.arch }}
+      - name: Upload arch-specific assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
-        run: gh release upload $env:TAG dist\AppStackClassic-setup.exe dist\AppStackClassic-portable.exe --clobber
+        run: |
+          $suffix = '-${{ matrix.arch }}'
+          $portable = "dist\AppStackClassic-portable$suffix.exe"
+          $setup = "dist\AppStackClassic-setup$suffix.exe"
+          $assets = @($portable)
+          if (Test-Path $setup) { $assets += $setup }
+          gh release upload $env:TAG @assets --clobber
+
+  # After all arch builds finish, upload backward-compatible x64 aliases
+  publish-aliases:
+    needs: [release-please, publish]
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download x64 assets and re-upload as legacy names
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" -R "$REPO" -p "AppStackClassic-portable-x64.exe" -D /tmp/assets
+          gh release download "$TAG" -R "$REPO" -p "AppStackClassic-setup-x64.exe" -D /tmp/assets || true
+          cp /tmp/assets/AppStackClassic-portable-x64.exe /tmp/assets/AppStackClassic-portable.exe
+          if [ -f /tmp/assets/AppStackClassic-setup-x64.exe ]; then
+            cp /tmp/assets/AppStackClassic-setup-x64.exe /tmp/assets/AppStackClassic-setup.exe
+          fi
+          gh release upload "$TAG" -R "$REPO" /tmp/assets/AppStackClassic-portable.exe --clobber
+          if [ -f /tmp/assets/AppStackClassic-setup.exe ]; then
+            gh release upload "$TAG" -R "$REPO" /tmp/assets/AppStackClassic-setup.exe --clobber
+          fi

@@ -142,10 +142,12 @@ Download from the [latest release](https://github.com/cristiancastineiras/AppSta
 
 | File | What it is |
 | --- | --- |
-| `AppStackClassic-setup.exe` | Per-user installer. No administrator rights, English and Spanish, uninstalls cleanly from **Installed apps**. |
-| `AppStackClassic-portable.exe` | The whole program in one file. Run it from any folder or USB drive; it keeps its data in a `config` folder beside itself. |
+| `AppStackClassic-portable-x64.exe` | Portable x64 build. One file, runs from any folder or USB drive. |
+| `AppStackClassic-portable-x86.exe` | Portable x86 (32-bit) build. |
+| `AppStackClassic-portable-arm64.exe` | Portable ARM64 build for Windows on ARM devices. |
+| `AppStackClassic-setup-x64.exe` | Per-user installer (x64). No admin rights, English and Spanish, uninstalls from **Installed apps**. |
 
-Requires Windows 10 or 11, x64.
+Requires Windows 10 or 11. Builds available for x64, x86 and ARM64.
 
 ## Quick start
 
@@ -169,14 +171,15 @@ Names work, IDs are unambiguous. See the [command reference](docs/REFERENCE.md#c
 
 ## Build from source
 
-Windows 10/11 x64, Rust 1.85+ with the MSVC toolchain, and Visual Studio Build
+Windows 10/11, Rust 1.85+ with the MSVC toolchain, and Visual Studio Build
 Tools with the *Desktop development with C++* workload.
 
 ```powershell
 git clone https://github.com/cristiancastineiras/AppStack.git
 cd AppStack
-.\scripts\build.ps1
-.\target\release\AppStackClassic.exe
+.\scripts\build.ps1                    # native (x64 on most machines)
+.\scripts\build.ps1 -Arch arm64       # cross-compile for ARM64
+.\scripts\build.ps1 -Arch x86         # cross-compile for x86
 ```
 
 The executable links the CRT statically, so it needs no Visual C++ redistributable.

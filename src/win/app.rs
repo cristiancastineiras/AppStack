@@ -2137,12 +2137,22 @@ impl Application {
                 Ok(())
             }
             ABOUT => {
+                let arch = if cfg!(target_arch = "x86_64") {
+                    "x64"
+                } else if cfg!(target_arch = "x86") {
+                    "x86"
+                } else if cfg!(target_arch = "aarch64") {
+                    "ARM64"
+                } else {
+                    "unknown"
+                };
                 shell::message(
                     Some(self.owner()),
                     "AppStack",
                     &format!(
-                        "AppStack {}\nNative application groups for Windows\n\nMIT license.",
-                        update::CURRENT
+                        "AppStack {} ({})\nNative application groups for Windows\n\nMIT license.",
+                        update::CURRENT,
+                        arch
                     ),
                     false,
                 );

@@ -20,6 +20,24 @@ const SETUP: &str = "AppStackClassic-setup.exe";
 const PORTABLE: &str = "AppStackClassic-portable.exe";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
+fn arch_suffix() -> &'static str {
+    if cfg!(target_arch = "x86_64") {
+        "-x64"
+    } else if cfg!(target_arch = "x86") {
+        "-x86"
+    } else if cfg!(target_arch = "aarch64") {
+        "-arm64"
+    } else {
+        "-x64"
+    }
+}
+
+fn arch_asset_name(base: &str) -> String {
+    let suffix = arch_suffix();
+    let stem = base.strip_suffix(".exe").unwrap_or(base);
+    format!("{stem}{suffix}.exe")
+}
+
 pub struct Release {
     pub version: String,
     pub notes: String,
@@ -63,18 +81,21 @@ fn newer(latest: Latest, installed: bool) -> Option<Release> {
     if parse(version)? <= parse(CURRENT)? {
         return None;
     }
-    let name = if installed { SETUP } else { PORTABLE };
-    // Assets upload after the release is published; until then there is nothing to install.
-    let asset = latest.assets.into_iter().find(|asset| asset.name == name)?;
+    let legacy = if installed { SETUP } else { PORTABLE };
+    let arch_specific = arch_asset_name(legacy);
+    let asset = latest
+        .assets
+        .iter()
+        .find(|asset| asset.name == arch_specific)
+        .or_else(|| latest.assets.iter().find(|asset| asset.name == legacy))?;
+    let prefix = format!("https://github.com/{REPOSITORY}/releases/download/");
     asset
         .browser_download_url
-        .starts_with(&format!(
-            "https://github.com/{REPOSITORY}/releases/download/"
-        ))
+        .starts_with(&prefix)
         .then(|| Release {
             version: version.to_string(),
             notes: summary(&latest.body),
-            url: asset.browser_download_url,
+            url: asset.browser_download_url.clone(),
             size: asset.size,
         })
 }
@@ -267,6 +288,24 @@ mod tests {
         assert!(newer(release("v9.0.0-beta", &[(PORTABLE, &url)]), false).is_none());
         let elsewhere = format!("https://example.com/{PORTABLE}");
         assert!(newer(release("v9.0.0", &[(PORTABLE, &elsewhere)]), false).is_none());
+    }
+
+    #[test]
+    fn arch_specific_assets_take_priority_over_legacy_names() {
+        let arch_name = arch_asset_name(PORTABLE);
+        let arch_url =
+            format!("https://github.com/{REPOSITORY}/releases/download/v9.0.0/{arch_name}");
+        let legacy_url =
+            format!("https://github.com/{REPOSITORY}/releases/download/v9.0.0/{PORTABLE}");
+        let offered = newer(
+            release(
+                "v9.0.0",
+                &[(&arch_name, &arch_url), (PORTABLE, &legacy_url)],
+            ),
+            false,
+        )
+        .unwrap();
+        assert!(offered.url.contains(&arch_name));
     }
 
     #[test]
