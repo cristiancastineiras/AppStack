@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/cristiancastineiras/AppStack/compare/v1.3.0...v1.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **win:** fix x86 (i686) cross-compilation errors ([c2fe19b](https://github.com/cristiancastineiras/AppStack/commit/c2fe19bc39daa478abba7eacb5ae2f08b540bb75))
+
 ## [1.3.0](https://github.com/cristiancastineiras/AppStack/compare/v1.2.0...v1.3.0) (2026-12-25)
 
 
