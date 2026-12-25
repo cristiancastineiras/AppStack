@@ -542,8 +542,8 @@ pub fn tray(
             ..Default::default()
         };
         let title = wide(title);
-        let length = (title.len() - 1).min(data.szTip.len() - 1);
-        data.szTip[..length].copy_from_slice(&title[..length]);
+        let length = (title.len() - 1).min(127);
+        std::ptr::copy_nonoverlapping(title.as_ptr(), (&raw mut data.szTip) as *mut u16, length);
         let _ = Shell_NotifyIconW(operation, &data);
     }
 }

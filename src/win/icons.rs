@@ -237,10 +237,12 @@ fn decode_icon(path: &str, size: u32) -> Result<RgbaImage, String> {
             size_of::<SHFILEINFOW>() as u32,
             SHGFI_ICON | SHGFI_LARGEICON,
         ) != 0
-            && !info.hIcon.is_invalid()
         {
-            let icon = Icon(info.hIcon.0 as usize);
-            return render_icon(icon.handle(), size);
+            let hicon = info.hIcon;
+            if !hicon.is_invalid() {
+                let icon = Icon(hicon.0 as usize);
+                return render_icon(icon.handle(), size);
+            }
         }
         if let Ok(factory) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(
             PCWSTR(wide(path).as_ptr()),

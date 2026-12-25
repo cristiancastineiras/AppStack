@@ -3212,7 +3212,7 @@ unsafe extern "system" fn form_procedure(
 ) -> LRESULT {
     if code == WM_NCCREATE {
         let create = &*(second.0 as *const CREATESTRUCTW);
-        SetWindowLongPtrW(window, GWLP_USERDATA, create.lpCreateParams as isize);
+        SetWindowLongPtrW(window, GWLP_USERDATA, create.lpCreateParams as isize as _);
     }
     let state = GetWindowLongPtrW(window, GWLP_USERDATA) as *const FormState;
     if !state.is_null() {

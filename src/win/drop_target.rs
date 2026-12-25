@@ -40,8 +40,8 @@ pub fn dragging_over(window: HWND) -> bool {
 /// The screen point a `ui::DRAG` event carries in its second value.
 pub fn unpack(value: isize) -> POINT {
     POINT {
-        x: value as i32,
-        y: (value >> 32) as i32,
+        x: value as i16 as i32,
+        y: (value >> 16) as i16 as i32,
     }
 }
 
@@ -90,7 +90,7 @@ impl DropTarget {
                 window,
                 ui::DRAG,
                 1,
-                ((point.y as isize) << 32) | point.x as u32 as isize,
+                ((point.y as u16 as isize) << 16) | (point.x as u16 as isize),
             ),
             None => ui::push(window, ui::DRAG, 0, 0),
         }
