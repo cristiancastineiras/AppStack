@@ -30,6 +30,7 @@ jobs:
     if: needs.release-please.outputs.created == 'true'
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: x64

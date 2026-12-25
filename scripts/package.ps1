@@ -45,12 +45,13 @@ $ErrorActionPreference = 'Stop'
             Copy-Item $executable,'README.md','LICENSE','THIRD-PARTY-NOTICES.md','fonts\Inter-OFL.txt','fonts\SpaceGrotesk-OFL.txt','icons\Lucide-LICENSE.txt' $directory -Force
             $nsis = Get-Command makensis -ErrorAction SilentlyContinue
             if ($nsis) {
-                $icon = Get-ChildItem "target\$target\release\build\appstack-*\out" -Filter ($binary + '.ico') -Recurse -ErrorAction SilentlyContinue |
+                $icon = Get-ChildItem "target\$target\release\build" -Filter ($binary + '.ico') -Recurse -ErrorAction SilentlyContinue |
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
                 if (-not $icon) {
-                    $icon = Get-ChildItem 'target\release\build\appstack-*\out' -Filter ($binary + '.ico') -Recurse -ErrorAction SilentlyContinue |
+                    $icon = Get-ChildItem 'target\release\build' -Filter ($binary + '.ico') -Recurse -ErrorAction SilentlyContinue |
                         Sort-Object LastWriteTime -Descending | Select-Object -First 1
                 }
+                if (-not $icon) { throw "Icon $binary.ico not found in target build output" }
                 $setup = Join-Path $PWD (Join-Path 'dist' ($binary + '-setup' + $suffix + '.exe'))
                 & $nsis.Source /V2 "/DNAME=$binary" "/DEXE=$binary.exe" "/DVERSION=$version" "/DSOURCE=$(Join-Path $PWD $directory)" "/DICON=$($icon.FullName)" "/DOUTFILE=$setup" 'installer\appstack.nsi'
                 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed for $a" }
