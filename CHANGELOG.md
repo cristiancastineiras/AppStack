@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/cristiancastineiras/AppStack/compare/v1.3.1...v1.3.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** fix NSIS icon search and add fail-fast: false ([708720a](https://github.com/cristiancastineiras/AppStack/commit/708720ad450577ad0fbe3de9648e6097f90022d8))
+
 ## [1.3.1](https://github.com/cristiancastineiras/AppStack/compare/v1.3.0...v1.3.1) (2026-12-25)
 
 
