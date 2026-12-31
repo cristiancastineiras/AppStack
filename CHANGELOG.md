@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.4.0](https://github.com/cristiancastineiras/AppStack/compare/v1.3.2...v1.4.0) (2026-12-31)
+
+
+### Features
+
+* add files to a group from Explorer's Send to menu or with --add ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* add files to a group from Explorer's Send to menu or with --add ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* follow the Windows setting for animation effects ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* follow the Windows setting for animation effects ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* open groups and the launcher with global shortcuts ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* open groups and the launcher with global shortcuts ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **popup:** drag applications and files out of a popup ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **popup:** drag applications and files out of a popup ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **popup:** right-click an icon to run it as administrator, show its location or remove it ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **popup:** right-click an icon to run it as administrator, show its location or remove it ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **popup:** show the contents of folders on disk inside the popup ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **popup:** show the contents of folders on disk inside the popup ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **popup:** type to search a group, its subgroups or a folder ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **popup:** type to search a group, its subgroups or a folder ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* search every group from a launcher ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* search every group from a launcher ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+
+
+### Bug Fixes
+
+* --quit no longer stops at an error when the configuration is invalid ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* --quit no longer stops at an error when the configuration is invalid ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **icons:** sharp icons at every size, without shortcut arrows ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **icons:** sharp icons at every size, without shortcut arrows ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+* **popup:** Enter no longer opens the first application when nothing is highlighted ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* **popup:** Enter no longer opens the first application when nothing is highlighted ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+
+
+### Performance
+
+* make the executable about 30% smaller ([66af0ba](https://github.com/cristiancastineiras/AppStack/commit/66af0bab5fe5f147acd647e94f8fc659f1863604))
+* make the executable about 30% smaller ([6fcb20b](https://github.com/cristiancastineiras/AppStack/commit/6fcb20ba2453f71fa48caf4d3180a720ed681477))
+
 ## [1.3.2](https://github.com/cristiancastineiras/AppStack/compare/v1.3.1...v1.3.2) (2026-12-25)
 
 
