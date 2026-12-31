@@ -15,19 +15,22 @@ path = "src/main.rs"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
+# flate2 is the only deflate backend; zip's own "deflate" feature would add a second one.
+zip = { version = "2.4", default-features = false, features = ["deflate-flate2", "flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 quick-xml = { version = "0.38", features = ["serialize"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico", "bmp"] }
 
 [build-dependencies]
 embed-resource = "3"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 resvg = "0.45"
 ico = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
 windows = { version = "0.62", features = [
-    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Networking_WinHttp",
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_Imaging",
+    "Win32_Networking_WinHttp",
     "Win32_System_Com", "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange", "Win32_System_LibraryLoader",
     "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry",

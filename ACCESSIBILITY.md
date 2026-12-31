@@ -16,23 +16,23 @@ tell us about barriers.
 
 - **Keyboard:** the manager and editor can be used without a mouse. `F2` edits,
   `Delete` removes, `Enter` opens or launches and `Ctrl+N` creates a group. Menus
-  have access keys. In popups, the arrow keys move between applications, `Enter`
-  launches, `Page Up`/`Page Down` change page and `Esc` or `Backspace` go back
-  one folder or close the popup.
+  have access keys. In popups, typing searches, the arrow keys move between
+  applications, `Enter` opens the highlighted one, the menu key shows what else
+  can be done with it, `Page Up`/`Page Down` change page and `Esc` or `Backspace`
+  go back one folder or close the popup. Groups can open with a global shortcut.
 - **High contrast:** when a Windows high contrast theme is on, it takes
   precedence over AppStack's themes and custom colors.
 - **Text:** names cut short with an ellipsis show their full text in a tooltip.
   Title and label fonts can be changed in **Preferences**.
-- **Motion:** popup animations are short (under a third of a second) and can be
-  turned off in **Preferences > Popup animations**.
+- **Motion:** popup animations are short (under a third of a second), follow the
+  **Animation effects** setting in Windows and can also be turned off on their own in
+  **Preferences > Popup animations**.
 
 ## Known limitations
 
 - Screen readers have not been tested systematically. Native controls are
   announced, but popups draw their application tiles themselves, and some
   details (such as the page dots in scrolling popups) may not be announced.
-- The **Popup animations** setting does not follow the Windows setting
-  **Show animations in Windows**; turn it off in AppStack separately.
 - The color picker preview and the live popup preview in the group editor are
   visual only.
 - The manager's menu bar stays light in dark mode, because Windows does not theme

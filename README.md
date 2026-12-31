@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>Group your apps. Pin the group to the taskbar. Open it with one click.</b><br>
-  One native executable under 3 MB, written in Rust on plain Win32.<br>
+  One native executable under 2 MB, written in Rust on plain Win32.<br>
   No .NET, Electron, WebView or runtime to install.
 </p>
 
@@ -79,13 +79,39 @@ Put any group inside another. It slides in within the same popup, with a back
 button (or <kbd>Esc</kbd> / <kbd>Backspace</kbd>). **Launch all** follows the
 order on screen, includes subgroups and skips duplicates. Cycles are rejected.
 
+### Folders open as stacks
+
+<table>
+  <tr>
+    <td align="center"><img src="img/screenshots/popup-dev-folder.png" alt="Dev group with a folder in it" width="380"><br><sub>Dev</sub></td>
+    <td align="center">→</td>
+    <td align="center"><img src="img/screenshots/popup-folder-stack.png" alt="The folder's contents shown inside the popup" width="380"><br><sub>Dev › Launch kit</sub></td>
+  </tr>
+</table>
+
+Add a folder from your disk (Downloads, a project, a client's files) and its
+contents open right in the popup, with previews of images and documents and
+always up to date. Browse into subfolders, sort by name or **newest first**, drag
+a file out into an email, or open the folder in Explorer.
+
+### Type to find, from anywhere
+
+<p align="center"><img src="img/screenshots/launcher-search.png" alt="Searching every group for vs" width="620"></p>
+
+Start typing in any popup and it narrows down to what matches, subgroups
+included; <kbd>Enter</kbd> opens the best match. Initials work (`vsc` finds Visual
+Studio Code) and accents do not matter. Give a group its own **global shortcut**,
+or set one in **Preferences › Integration** to search every group at once.
+
 ### Anything you can launch
 
 Win32 programs, Microsoft Store apps, `.lnk` and `.url` shortcuts, Steam games,
 PWAs, documents and URLs, with arguments, custom icons, tooltips and
 **Run as administrator**. Add them with the file picker, by typing a path or
 `shell:AppsFolder\AppID`, or by dragging from Explorer or the Start menu straight
-onto the manager or **onto an open popup**.
+onto the manager or **onto an open popup**. Explorer's **Send to** menu can add
+them too, and right-clicking an icon in a popup runs it as administrator, shows
+where the file is or removes it from the group.
 
 ### Make it look the way you want
 
@@ -132,7 +158,8 @@ this repository.
 - **Fonts**: Space Grotesk and Inter are built in, with font pairs that ship with Windows one click away.
 - **Popup animations** and a **hand cursor** over clickable items, both optional.
 - **Long groups scroll by pages**, like the Windows 11 Start menu, with page dots.
-- **Keyboard first**: arrows, <kbd>Enter</kbd> and <kbd>Esc</kbd> in popups; <kbd>F2</kbd>, <kbd>Delete</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> in the manager.
+- **Sharp icons at every size**, taken straight from the Windows Shell and without shortcut arrows.
+- **Keyboard first**: type, arrows, <kbd>Enter</kbd> and <kbd>Esc</kbd> in popups; <kbd>F2</kbd>, <kbd>Delete</kbd> and <kbd>Ctrl</kbd>+<kbd>N</kbd> in the manager.
 - **Coming from TaskbarGroups?** Import its configuration folder directly.
 - **Automatic updates** from GitHub releases, always asking first. They can be turned off.
 
@@ -164,6 +191,8 @@ To nest groups, select a group and press **Add subgroup**.
 AppStackClassic.exe --group "Dev"          # open a group's popup
 AppStackClassic.exe --launch-all "Dev"     # launch every app in a group
 AppStackClassic.exe --edit "Dev"           # open the editor
+AppStackClassic.exe --launcher             # search every group
+AppStackClassic.exe --add "D:\Tools\a.exe" # add files to a group you pick
 AppStackClassic.exe --portable             # keep data beside the executable
 ```
 

@@ -1,5 +1,9 @@
+use crate::search;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -164,6 +168,10 @@ pub struct Settings {
     pub hover_open: HoverOpen,
     pub pointer_cursor: bool,
     pub check_updates: bool,
+    /// Opens the launcher from anywhere, as `hotkey::Hotkey` writes it; empty for none.
+    pub launcher_hotkey: String,
+    /// AppStack is listed in Explorer's Send to menu.
+    pub send_to: bool,
     pub title_font: String,
     pub label_font: String,
 }
@@ -184,6 +192,8 @@ impl Default for Settings {
             hover_open: HoverOpen::Off,
             pointer_cursor: true,
             check_updates: true,
+            launcher_hotkey: String::new(),
+            send_to: false,
             title_font: TITLE_FONT.into(),
             label_font: LABEL_FONT.into(),
         }
@@ -367,7 +377,7 @@ impl Appearance {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum Target {
     Application(String),
@@ -384,6 +394,10 @@ pub struct Entry {
     pub icon: String,
     pub tooltip: String,
     pub administrator: bool,
+    /// A folder on disk opens inside the popup, as a stack of what it holds right now.
+    pub show_contents: bool,
+    /// With `show_contents`, the latest files come first instead of going by name.
+    pub newest_first: bool,
 }
 
 impl Default for Entry {
@@ -396,6 +410,8 @@ impl Default for Entry {
             icon: String::new(),
             tooltip: String::new(),
             administrator: false,
+            show_contents: false,
+            newest_first: false,
         }
     }
 }
@@ -405,6 +421,8 @@ impl Default for Entry {
 pub struct Group {
     pub id: String,
     pub name: String,
+    /// Opens the group from anywhere, as `hotkey::Hotkey` writes it; empty for none.
+    pub hotkey: String,
     pub appearance: Appearance,
     pub entries: Vec<Entry>,
 }
@@ -414,6 +432,7 @@ impl Default for Group {
         Self {
             id: new_id(),
             name: "New group".into(),
+            hotkey: String::new(),
             appearance: Appearance::default(),
             entries: Vec::new(),
         }
@@ -452,6 +471,8 @@ impl Default for Config {
 }
 
 const MAX_STYLES: usize = 200;
+/// Stands for the launcher where a group identifier goes; groups themselves use UUIDs.
+pub const LAUNCHER: &str = "launcher";
 
 /// A named popup look that can be saved, shared as a file and listed as a community style.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -508,6 +529,52 @@ impl Config {
 
     pub fn group(&self, id: &str) -> Option<&Group> {
         self.groups.iter().find(|group| group.id == id)
+    }
+
+    /// The group a popup shows, or for `LAUNCHER` one made up of every group.
+    pub fn view(&self, id: &str) -> Option<Cow<'_, Group>> {
+        if id != LAUNCHER {
+            return self.group(id).map(Cow::Borrowed);
+        }
+        let entries = self.ordered_groups().into_iter().map(|group| Entry {
+            id: group.id.clone(),
+            name: group.name.clone(),
+            target: Target::Group(group.id.clone()),
+            ..Entry::default()
+        });
+        Some(Cow::Owned(Group {
+            id: LAUNCHER.into(),
+            name: "Type to search".into(),
+            entries: entries.collect(),
+            appearance: Appearance {
+                columns: 6,
+                scroll: true,
+                visible_rows: 4,
+                icon_size: 48,
+                padding_horizontal: 16,
+                padding_vertical: 12,
+                corner_radius: 12,
+                tile_radius: 8,
+                shadow: 4,
+                show_edit_button: false,
+                show_launch_all_button: false,
+                ..Appearance::default()
+            },
+            ..Group::default()
+        }))
+    }
+
+    /// What typing `query` in a popup showing `id` finds: applications and subgroups anywhere
+    /// below it, best matches first and each target once.
+    pub fn search(&self, id: &str, query: &str) -> Vec<Entry> {
+        let launcher = self.view(id).filter(|_| id == LAUNCHER);
+        let folders: Vec<&Group> = match &launcher {
+            Some(root) => std::iter::once(root.as_ref())
+                .chain(self.ordered_groups())
+                .collect(),
+            None => self.folders(id),
+        };
+        best_matches(folders.into_iter().flat_map(Group::ordered_entries), query)
     }
 
     pub fn ordered_groups(&self) -> Vec<&Group> {
@@ -674,8 +741,17 @@ impl Config {
             .map(|group| (group.id.clone(), new_id()))
             .collect();
         let mut candidate = self.clone();
+        // A shortcut opens one group, so the groups already here keep theirs.
+        let mut hotkeys: HashSet<_> = self
+            .groups
+            .iter()
+            .map(|group| group.hotkey.clone())
+            .collect();
         for group in &mut imported {
             group.id = remap[&group.id].clone();
+            if !hotkeys.insert(group.hotkey.clone()) {
+                group.hotkey.clear();
+            }
             for entry in &mut group.entries {
                 entry.id = new_id();
                 if let Target::Group(id) = &mut entry.target {
@@ -692,6 +768,18 @@ impl Config {
         *self = candidate;
         Ok(count)
     }
+}
+
+/// The entries whose name answers `query`, best first and each target once.
+pub fn best_matches<'a>(entries: impl IntoIterator<Item = &'a Entry>, query: &str) -> Vec<Entry> {
+    let mut seen = HashSet::new();
+    let mut found: Vec<_> = entries
+        .into_iter()
+        .filter_map(|entry| Some((search::rank(&entry.name, query)?, entry)))
+        .filter(|(_, entry)| seen.insert((&entry.target, &entry.arguments)))
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, entry)| entry.clone()).collect()
 }
 
 pub fn parse_color(value: &str) -> Option<u32> {
@@ -1078,6 +1166,74 @@ mod tests {
             Some(7)
         );
         assert!(config.folders("missing").is_empty());
+    }
+
+    #[test]
+    fn search_covers_subgroups_once_and_the_launcher_covers_everything() {
+        let shared = application("Visual Studio Code");
+        let tools = Group {
+            name: "Code tools".into(),
+            entries: vec![application("Terminal"), shared.clone()],
+            ..Group::default()
+        };
+        let work = Group {
+            name: "Work".into(),
+            entries: vec![
+                Entry {
+                    id: new_id(),
+                    ..shared.clone()
+                },
+                Entry {
+                    name: tools.name.clone(),
+                    target: Target::Group(tools.id.clone()),
+                    ..Entry::default()
+                },
+            ],
+            ..Group::default()
+        };
+        let other = Group {
+            name: "Other".into(),
+            entries: vec![application("Barcode")],
+            ..Group::default()
+        };
+        let config = Config {
+            groups: vec![work.clone(), tools, other],
+            ..Config::default()
+        };
+        let names = |id: &str, query: &str| -> Vec<String> {
+            let found = config.search(id, query);
+            found.into_iter().map(|entry| entry.name).collect()
+        };
+        assert_eq!(
+            names(&work.id, "code"),
+            ["Code tools", "Visual Studio Code"]
+        );
+        assert_eq!(names(&work.id, "term"), ["Terminal"]);
+        assert_eq!(
+            names(LAUNCHER, "code"),
+            ["Code tools", "Visual Studio Code", "Barcode"]
+        );
+        let launcher = config.view(LAUNCHER).unwrap();
+        assert_eq!(launcher.entries.len(), 3);
+        launcher.appearance.validate().unwrap();
+        assert!(config.group(LAUNCHER).is_none());
+    }
+
+    #[test]
+    fn imported_groups_never_take_a_hotkey_in_use() {
+        let group = |hotkey: &str| Group {
+            hotkey: hotkey.into(),
+            ..Group::default()
+        };
+        let mut config = Config {
+            groups: vec![group("Ctrl+Alt+D"), group("")],
+            ..Config::default()
+        };
+        config
+            .append_import(vec![group("Ctrl+Alt+D"), group("F9"), group("F9")])
+            .unwrap();
+        let hotkeys: Vec<_> = config.groups.iter().map(|group| &group.hotkey).collect();
+        assert_eq!(hotkeys, ["Ctrl+Alt+D", "", "", "F9", ""]);
     }
 
     #[test]

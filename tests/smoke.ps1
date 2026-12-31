@@ -19,12 +19,14 @@ public static class AppStackList {
     public static int Find(IntPtr window, string name) {
         Accessibility.IAccessible value = Open(window);
         try { for (int child = 1; child <= value.accChildCount; child++) { if (value.get_accName(child) == name) return child; } return -1; }
+        catch (ArgumentException) { return -1; } // The list changed while it was being read.
         finally { Marshal.ReleaseComObject(value); }
     }
     public static void Invoke(IntPtr window, string name) {
         int child = Find(window, name); if (child < 0) throw new Exception("Accessible application was not found: " + name);
         Accessibility.IAccessible value = Open(window);
-        try { value.accSelect(3, child); PostMessage(window, 0x100, new IntPtr(13), IntPtr.Zero); }
+        // Selecting without taking the focus: Windows may refuse the focus, and then selects nothing.
+        try { value.accSelect(2, child); PostMessage(window, 0x100, new IntPtr(13), IntPtr.Zero); }
         finally { Marshal.ReleaseComObject(value); }
     }
 }
@@ -249,19 +251,19 @@ if ($EditorOnly) {
                 [AppStackSmokeV2]::PostMessage($manager,0x111,[IntPtr]102,[IntPtr]::Zero) | Out-Null
                 $form = [AppStackSmokeV2]::WaitWindow('AppStack.Form','Edit group',$process.Id)
                 [AppStackLayoutV4]::SelectTab($form,'Layout')
-                [AppStackSmokeV2]::WaitFor([Func[bool]]{ return [AppStackSmokeV2]::IsWindowVisible([AppStackLayoutV4]::GetDlgItem($form,117)) },$process.Id,10000)
+                [AppStackSmokeV2]::WaitFor([Func[bool]]{ return [AppStackSmokeV2]::IsWindowVisible([AppStackLayoutV4]::GetDlgItem($form,118)) },$process.Id,10000)
                 if ($action -eq 'cancel') {
                     # Visible rows only applies while Scroll inside the group is checked.
-                    $rows = [AppStackLayoutV4]::GetDlgItem($form,123)
+                    $rows = [AppStackLayoutV4]::GetDlgItem($form,124)
                     if ([AppStackLayoutV4]::IsWindowEnabled($rows)) { throw 'Visible rows is enabled while scrolling is off' }
-                    [AppStackSmokeV2]::PostMessage([AppStackLayoutV4]::GetDlgItem($form,122),0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+                    [AppStackSmokeV2]::PostMessage([AppStackLayoutV4]::GetDlgItem($form,123),0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
                     [AppStackSmokeV2]::WaitFor([Func[bool]]{ return [AppStackLayoutV4]::IsWindowEnabled($rows) },$process.Id,10000)
                 }                $preview = [AppStackLayoutV4]::GetDlgItem($form,50)
                 if ($preview -eq [IntPtr]::Zero) { throw 'Live preview is missing' }
                 $before = Join-Path $root ('preview-before-' + $action + '.png')
                 $after = Join-Path $root ('preview-after-' + $action + '.png')
                 [AppStackSmokeV2]::Screenshot($preview,$before)
-                foreach ($setting in @(@(125,'2xl'),@(118,'lg'),@(119,'md'),@(120,'xl'),@(121,'xl'),@(109,'full'),@(110,'full'),@(108,'Card'),@(117,'2xl'))) {
+                foreach ($setting in @(@(126,'2xl'),@(119,'lg'),@(120,'md'),@(121,'xl'),@(122,'xl'),@(110,'full'),@(111,'full'),@(109,'Card'),@(118,'2xl'))) {
                     Set-EditorPreset $form $setting[0] $setting[1] $process.Id
                 }
                 [AppStackSmokeV2]::Screenshot($preview,$after)
@@ -332,8 +334,11 @@ if ($EditorOnly) {
         $warm = $timer.ElapsedMilliseconds
         $before = New-Object AppStackSmokeV2+Rect
         $after = New-Object AppStackSmokeV2+Rect
+        # The popup rises a few pixels as it opens; only what happens after that is the cursor's doing.
+        Start-Sleep -Milliseconds 500
         [AppStackSmokeV2]::GetWindowRect($popup,[ref]$before) | Out-Null
         [AppStackSmokeV2]::PostMessage($popup,0x200,[IntPtr]::Zero,[IntPtr]3276900) | Out-Null
+        Start-Sleep -Milliseconds 100
         [AppStackSmokeV2]::GetWindowRect($popup,[ref]$after) | Out-Null
         if ($before.Left -ne $after.Left -or $before.Top -ne $after.Top) { throw 'Popup moved with the cursor' }
         $buttons = [AppStackSmokeV2]::CountButtons($popup)
@@ -397,8 +402,8 @@ if ($EditorOnly) {
             (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Layout')))
         if ($null -eq $interface) { [AppStackLayoutV4]::SelectTab($form,'Layout') }
         else { ([System.Windows.Automation.SelectionItemPattern]$interface.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() }
-        [AppStackSmokeV2]::WaitFor([Func[bool]]{ return [AppStackSmokeV2]::IsWindowVisible([AppStackLayoutV4]::GetDlgItem($form,117)) },$process.Id,10000)
-        foreach ($setting in @(@(125,'2xl'),@(118,'lg'),@(119,'md'),@(120,'xl'),@(121,'xl'),@(109,'3xl'),@(110,'xl'),@(117,'2xl'))) {
+        [AppStackSmokeV2]::WaitFor([Func[bool]]{ return [AppStackSmokeV2]::IsWindowVisible([AppStackLayoutV4]::GetDlgItem($form,118)) },$process.Id,10000)
+        foreach ($setting in @(@(126,'2xl'),@(119,'lg'),@(120,'md'),@(121,'xl'),@(122,'xl'),@(110,'3xl'),@(111,'xl'),@(118,'2xl'))) {
             Set-EditorPreset $form $setting[0] $setting[1] $process.Id
         }
         foreach ($label in @('Save','Cancel')) {

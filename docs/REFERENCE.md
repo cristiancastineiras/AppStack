@@ -16,8 +16,9 @@ Download either file from the latest
   English and Spanish). It puts the program in
   `%LOCALAPPDATA%\Programs\AppStackClassic`, adds a Start menu shortcut (desktop
   shortcut optional) and registers an uninstaller under Installed apps.
-  Uninstalling removes the program, its shortcuts and the start-with-Windows
-  entry, and asks before deleting your groups.
+  Uninstalling removes the program, its shortcuts (including the one in Explorer's
+  **Send to** menu) and the start-with-Windows entry, and asks before deleting
+  your groups.
 - `AppStackClassic-portable.exe`, the whole program in one file. Run it from any
   folder, such as a USB drive; it keeps its data in a `config` folder beside
   itself. Keep `portable` in its file name, which is what makes it portable.
@@ -89,7 +90,36 @@ after rebuilding; Explorer may retain its own icon cache until it refreshes.
   AppStack**, **New group**, **Preferences** and **Check for updates**; a group's
   own tray icon offers **Open**, **Edit group** and **Launch all**. Tray and context
   menus show icons, follow the manager theme and open away from the taskbar.
-- Right-click a popup for **Edit group** (the folder shown) and **New group**.
+- A folder on disk can show its contents inside the popup, as a stack. Folders
+  added from now on do; for one added before, turn on **Show a folder's contents in
+  the popup** in the application's editor. **Contents order** there lists it by name
+  (subfolders first, numbers in natural order) or newest first. It is read again
+  each time it opens, on a separate thread, so a slow network folder never blocks
+  AppStack. Hidden and system files stay out, images and documents show the previews
+  Explorer has for them, and up to 1,000 items are listed. The group's own buttons
+  give way to **Open in Explorer**. Items in it are not part of the group: they
+  cannot be edited, and **Launch all** opens the folder itself in Explorer.
+- Typing in a popup searches what it shows, best matches first: the start of the
+  name, then the start of a word, initials (`vsc`) and finally anywhere in it. In a
+  group the search covers its subgroups; in a folder on disk, the items listed.
+  Case and accents are ignored and every word typed must match. `Enter` opens the
+  highlighted match, `Backspace` corrects and `Esc` or the back button clears it.
+- **Global shortcut**, in the group editor's General tab, opens that group from any
+  application, over its taskbar button when it is pinned. **Preferences >
+  Integration** sets one for the launcher, a popup with every group that searches
+  all of them (also **File > Search all groups** and the tray menu). Press the
+  combination in the field to record it and `Backspace` to clear it. It needs Ctrl,
+  Alt or Win, except for the function keys. AltGr counts as Ctrl+Alt, so on
+  keyboards that type symbols with it, such as Spanish or German ones, avoid the
+  combinations that produce one. AppStack says so when Windows or another
+  application already uses a shortcut; choosing one a different group has moves it.
+- **Show AppStack in Explorer's Send to menu**, also under Integration, adds the
+  selected files and folders to a group you pick from a menu (or a new one).
+- Applications and files can be dragged out of a popup, to a folder or into another
+  program.
+- Right-click an icon in a popup to open it, run it as administrator, open its file
+  location or remove it from the group (the file itself stays). The menu also has
+  **Edit group** (the folder shown) and **New group**, as empty space does.
   The manager's group list and the tray menu also offer **New group**; in the
   group list, empty space offers only that.
 - Support for Win32 applications, Windows apps, `.lnk`, `.url`, Steam shortcuts,
@@ -100,7 +130,7 @@ after rebuilding; Explorer may retain its own icon cache until it refreshes.
   **Mosaic**, a grid that alternates large and small icons), columns, icon
   labels on/off, label position and size, headers, compact/card spacing, accent
   colors and per-group tray icons.
-- The group editor has five tabs: **General** (name, icon, order, tray),
+- The group editor has five tabs: **General** (name, icon, order, tray, shortcut),
   **Style** (popup style, layout, rounding, border, colors, shadow), **Layout**
   (columns, width, gaps, padding, scrolling), **Icons and labels** and **Header
   and buttons**. Related settings sit side by side, and a setting that only
@@ -153,7 +183,8 @@ after rebuilding; Explorer may retain its own icon cache until it refreshes.
 - Long names are truncated on one line with an ellipsis, like CSS
   `text-overflow: ellipsis`; the full name appears as a tooltip.
 - Preferences has a **General** tab (startup, tray, updates, Launch all and
-  popup behaviour) and an **Appearance** tab (themes, fonts, animations, cursor).
+  popup behaviour), an **Appearance** tab (themes, fonts, animations, cursor) and
+  an **Integration** tab (launcher shortcut, Send to).
   **Font theme** there sets both fonts at once from pairs that come with Windows
   (Windows 11's Segoe UI Variable, Segoe UI, Bahnschrift, Cambria and Calibri,
   Candara and Corbel, Georgia and Verdana, Sitka, Trebuchet MS and Tahoma, Cascadia
@@ -168,8 +199,9 @@ after rebuilding; Explorer may retain its own icon cache until it refreshes.
   lists, dialogs and context menus. High contrast takes precedence over custom
   colors. The manager's menu bar stays light because Win32 does not theme it.
 - `F2` edits, `Delete` removes, `Enter` opens or launches, and `Ctrl+N` creates a
-  group. In popups, arrows navigate, `Enter` launches, and `Esc` goes back one
-  folder or closes.
+  group. In popups, typing searches, arrows navigate, `Enter` opens the highlighted
+  item, and `Esc` clears the search, goes back one folder or closes. With nothing
+  highlighted, the first arrow or `Enter` only highlights the first item.
 
 ## Shortcuts And Taskbar
 
@@ -219,6 +251,8 @@ close AppStack and restore the backup. Exports remain separate backups.
 .\AppStackClassic.exe --group GROUP_ID
 .\AppStackClassic.exe --edit GROUP_ID
 .\AppStackClassic.exe --launch-all GROUP_ID
+.\AppStackClassic.exe --launcher
+.\AppStackClassic.exe --add "D:\Tools\editor.exe" "D:\Projects"
 .\AppStackClassic.exe --silent
 .\AppStackClassic.exe --quit
 .\AppStackClassic.exe --data-dir "D:\My groups"
@@ -228,7 +262,8 @@ close AppStack and restore the backup. Exports remain separate backups.
 Names are also accepted, but identifiers are unambiguous. `--check` validates
 the configuration and `--list` lists groups; redirect standard output when using
 these diagnostic commands from a GUI-subsystem executable.
-`--position X,Y` supplies an explicit screen anchor, including negative monitor
+`--add` asks which group takes the files; everything after it is a path, so it goes
+last. `--position X,Y` supplies an explicit screen anchor, including negative monitor
 coordinates. Without it, the invocation captures the cursor position once.
 
 ## Performance
@@ -253,16 +288,19 @@ requested popup's first paint, rather than competing with it.
 
 Popups use one native ListView rather than a window per application, painted by
 AppStack itself (custom draw), so hover only repaints the two cells that change.
-Up to four previously opened popups are reused; the editor is created on demand.
+Up to five previously opened popups are reused; the editor is created on demand.
 Silent startup prepares up to four groups with at most 32 entries, pinned or not,
-without showing their popups, reusing the same bounded window cache; their edge
+and the launcher if it has a shortcut, without showing their popups, reusing the
+same bounded window cache; their edge
 (border and shadow) is drawn then too. This moves work to resident preparation; it
 does not eliminate startup work. Larger groups and groups beyond the first four
 are built on their first opening. A reopened popup keeps its edge bitmap: the
 layered edge window is only redrawn when the popup's size, colors or DPI change.
 The small forwarding process statically loads only kernel32, user32 and gdi32;
 COM, Shell, themes, controls, common dialogs, AlphaBlend and WinHTTP are
-delay-loaded until they are actually used.
+delay-loaded until they are actually used. Images are decoded by Windows' own
+codecs, and the embedded fonts and button icons are stored compressed and unpacked
+once by the resident instance, which keeps the executable around 1.5 MB.
 Reopening checks that cache before copying or sorting application entries.
 Showing a popup flushes pending paint without invalidating the entire window.
 Folder changes freeze painting until the new layout is final, then repaint once.
@@ -320,19 +358,24 @@ OS caches. Screenshots, timing samples and definitions are retained under `targe
 ```powershell
 cargo fmt --all -- --check
 .\scripts\build.ps1
-.\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe
-.\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe -EditorOnly -Theme Light
-.\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe -EditorOnly -Theme Dark
+.\tests\hidden.ps1 .\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe
+.\tests\hidden.ps1 .\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe -EditorOnly -Theme Light
+.\tests\hidden.ps1 .\tests\smoke.ps1 -Executable .\target\release\AppStackClassic.exe -EditorOnly -Theme Dark
+.\tests\hidden.ps1 .\tests\features.ps1 -Executable .\target\release\AppStackClassic.exe
 .\scripts\package.ps1
 ```
 
-The smoke test uses isolated generated data, 1,003 applications, native window
+`hidden.ps1` runs a test on a private desktop, so its windows neither cover yours nor
+take your keys; each test also runs directly if you want to watch it. The smoke test
+uses isolated generated data, 1,003 applications, native window
 events and UI Automation. It verifies anchoring, scrolling, virtualization,
 subfolders inside the popup, popup reuse, launching, editing and atomic
 persistence. Screenshots and timing samples are written under `target/smoke-*`.
 The focused `-EditorOnly` check verifies named selects, changing preview pixels,
 Cancel isolation, saved presets and an actual pill-shaped popup region; its
-screenshots are retained under `target/preview-*`.
+screenshots are retained under `target/preview-*`. `features.ps1` covers folder
+stacks, searching, the launcher, global shortcuts, `--add` and the item menu, with
+screenshots under `target/features-*`.
 No elevation is requested. `package.ps1` checks formatting, Clippy and Rust tests,
 then writes `dist\AppStackClassic-portable.exe` and `dist\AppStackClassic-setup.exe`.
 
@@ -353,9 +396,10 @@ and attaches the installer and the portable executable. See
 ## Code Layout
 
 `model` owns ordered groups, validation and launch planning. `storage` owns atomic
-JSON and imports/archives. `command` owns invocation parsing. `win` contains the
-dispatcher, native editor and popups, Shell integration, COM drag/drop and worker
-queues. Win32 callbacks enqueue copied events; application state is updated outside
+JSON and imports/archives. `command` owns invocation parsing, `search` ranks names
+against what is typed and `hotkey` reads and writes key combinations. `win` contains
+the dispatcher, native editor and popups, folders on disk, Shell integration, COM
+drag/drop and worker queues. Win32 callbacks enqueue copied events; application state is updated outside
 the callbacks. Native icons, fonts, image lists and COM values have explicit owners.
 
 See LICENSE and THIRD-PARTY-NOTICES.md. [CONTRIBUTING.md](../CONTRIBUTING.md),
