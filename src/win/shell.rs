@@ -148,6 +148,41 @@ pub fn open_path(path: &Path) -> Result<(), String> {
     })
 }
 
+/// Shows an item selected in its folder; a shortcut leads to the program it opens.
+pub fn reveal(path: &str) -> Result<(), String> {
+    let target = link_target(Path::new(path)).unwrap_or_else(|| PathBuf::from(path));
+    unsafe {
+        let mut item = std::ptr::null_mut();
+        SHParseDisplayName(PCWSTR(wide(&target).as_ptr()), None, &mut item, 0, None)
+            .map_err(failure)?;
+        let result = SHOpenFolderAndSelectItems(item, None, 0).map_err(failure);
+        CoTaskMemFree(Some(item.cast()));
+        result
+    }
+}
+
+/// The existing file or folder a `.lnk` file opens.
+fn link_target(path: &Path) -> Option<PathBuf> {
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
+    {
+        return None;
+    }
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>()
+            .ok()?
+            .Load(PCWSTR(wide(path).as_ptr()), STGM_READ)
+            .ok()?;
+        let mut buffer = vec![0u16; 2048];
+        link.GetPath(&mut buffer, std::ptr::null_mut(), 0).ok()?;
+        let length = buffer.iter().position(|value| *value == 0)?;
+        let target = PathBuf::from(String::from_utf16_lossy(&buffer[..length]));
+        target.exists().then_some(target)
+    }
+}
+
 pub fn select_files(owner: HWND, folder: bool, multiple: bool) -> Result<Vec<PathBuf>, String> {
     unsafe {
         let dialog: IFileOpenDialog =
@@ -523,6 +558,33 @@ pub fn startup(store: &Store, enabled: bool) -> Result<(), String> {
     }
 }
 
+/// Lists AppStack in Explorer's Send to menu, which passes it the selected files.
+pub fn send_to(store: &Store, enabled: bool) -> Result<(), String> {
+    let path = known_folder(&FOLDERID_SendTo)?.join(format!("{}.lnk", crate::APP_NAME));
+    if !enabled {
+        return match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failure(error)),
+            _ => Ok(()),
+        };
+    }
+    let executable = std::env::current_exe().map_err(failure)?;
+    unsafe {
+        let link: IShellLinkW =
+            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(failure)?;
+        link.SetPath(PCWSTR(wide(&executable).as_ptr()))
+            .map_err(failure)?;
+        // Explorer appends the files, so --add goes last.
+        let arguments = format!("--data-dir \"{}\" --add", store.root.display());
+        link.SetArguments(PCWSTR(wide(&arguments).as_ptr()))
+            .map_err(failure)?;
+        link.SetDescription(w!("Add to an AppStack group"))
+            .map_err(failure)?;
+        link.cast::<IPersistFile>()
+            .and_then(|file| file.Save(PCWSTR(wide(&path).as_ptr()), true))
+            .map_err(failure)
+    }
+}
+
 pub fn tray(
     owner: HWND,
     id: u32,
@@ -561,7 +623,8 @@ pub fn tray_bounds(owner: HWND, id: u32) -> Option<RECT> {
     }
 }
 
-pub fn drag_shortcut(owner: HWND, path: &Path) -> Result<(), String> {
+/// Drags a file out as Explorer does, to copy or link it; it never moves the original.
+pub fn drag_file(owner: HWND, path: &Path) -> Result<(), String> {
     unsafe {
         let item: IShellItem =
             SHCreateItemFromParsingName(PCWSTR(wide(path).as_ptr()), None).map_err(failure)?;
@@ -670,9 +733,12 @@ pub fn move_files(
 }
 
 pub fn desktop() -> Result<PathBuf, String> {
+    known_folder(&FOLDERID_Desktop)
+}
+
+fn known_folder(id: &GUID) -> Result<PathBuf, String> {
     unsafe {
-        let path =
-            SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).map_err(failure)?;
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(failure)?;
         let result = path.to_string().map(PathBuf::from).map_err(failure);
         CoTaskMemFree(Some(path.0.cast()));
         result

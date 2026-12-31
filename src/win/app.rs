@@ -10,6 +10,7 @@ use super::{
 };
 use appstack::{
     command::{Action, Request},
+    hotkey::Hotkey,
     model::*,
     storage::{ITEMS, Store, display_name, selected_with_dependencies},
 };
@@ -61,7 +62,15 @@ const ENTRY_UP: u16 = 208;
 const ENTRY_DOWN: u16 = 209;
 const ENTRY_ICON: u16 = 210;
 const LAUNCH_ALL: u16 = 211;
+const ADD_FOLDER: u16 = 212;
 const BACK: u16 = 213;
+// What a popup's context menu does with the item it was opened on.
+const TILE_OPEN: u16 = 214;
+const TILE_ADMIN: u16 = 215;
+const TILE_REVEAL: u16 = 216;
+const TILE_REMOVE: u16 = 217;
+/// Opens the folder on disk a popup shows in Explorer.
+const EXPLORE: u16 = 218;
 const ANIMATION: usize = 1;
 const WATCH: usize = 2;
 const UPDATES: usize = 3;
@@ -75,6 +84,9 @@ const SETTINGS: u16 = 401;
 const ABOUT: u16 = 402;
 const CHECK_UPDATES: u16 = 403;
 const REGENERATE: u16 = 404;
+const OPEN_LAUNCHER: u16 = 405;
+/// Rows a folder on disk shows before scrolling in a group that otherwise grows to fit.
+const FOLDER_ROWS: usize = 6;
 const STATIC_END_ELLIPSIS: u32 = 0x4000;
 /// The Open groups on hover choices, in the order Preferences lists them.
 const HOVER_OPEN: [HoverOpen; 3] = [HoverOpen::Off, HoverOpen::Delayed, HoverOpen::Instant];
@@ -523,6 +535,7 @@ fn group_fields(group: &Group, styles: Vec<(String, Vec<(String, String)>)>) -> 
             "Show this group in the system tray",
             appearance.show_on_tray,
         ),
+        Field::hotkey("Global shortcut (optional)", &group.hotkey),
         Field::page("Style"),
         Field::style("Popup style", styles),
         Field::choice(
@@ -627,7 +640,7 @@ fn group_fields(group: &Group, styles: Vec<(String, Vec<(String, String)>)>) -> 
 }
 
 fn apply_group_values(group: &mut Group, values: &[String]) -> Result<(), String> {
-    if values.len() != 30 {
+    if values.len() != 31 {
         return Err("The group settings are incomplete".into());
     }
     group.name = values[0].trim().into();
@@ -642,44 +655,47 @@ fn apply_group_values(group: &mut Group, values: &[String]) -> Result<(), String
     appearance.stack_icon = values[2] == "3";
     appearance.icon = values[3].trim().into();
     appearance.show_on_tray = values[4] == "true";
+    group.hotkey = Hotkey::parse(&values[5])
+        .map(|hotkey| hotkey.to_string())
+        .unwrap_or_default();
     let number = |index: usize| {
         values[index]
             .parse::<u32>()
             .map_err(|_| "Choose a valid size".to_string())
     };
-    appearance.card_layout = values[5] == "1";
-    appearance.corner_radius = number(6)?;
-    appearance.tile_radius = number(7)?;
-    appearance.border_width = number(8)?;
-    appearance.border_color = values[9].trim().into();
-    appearance.accent = values[10].trim().into();
-    appearance.shadow = number(11)?;
-    appearance.columns = number(12)? as usize;
-    appearance.minimum_width = number(13)?;
-    appearance.gap_horizontal = number(14)?;
-    appearance.gap_vertical = number(15)?;
-    appearance.padding_horizontal = number(16)?;
-    appearance.padding_vertical = number(17)?;
-    appearance.scroll = values[18] == "true";
-    appearance.visible_rows = number(19)?;
-    appearance.icon_size = number(20)?;
-    appearance.show_labels = values[21] == "true";
-    appearance.label_position = if values[22] == "1" {
+    appearance.card_layout = values[6] == "1";
+    appearance.corner_radius = number(7)?;
+    appearance.tile_radius = number(8)?;
+    appearance.border_width = number(9)?;
+    appearance.border_color = values[10].trim().into();
+    appearance.accent = values[11].trim().into();
+    appearance.shadow = number(12)?;
+    appearance.columns = number(13)? as usize;
+    appearance.minimum_width = number(14)?;
+    appearance.gap_horizontal = number(15)?;
+    appearance.gap_vertical = number(16)?;
+    appearance.padding_horizontal = number(17)?;
+    appearance.padding_vertical = number(18)?;
+    appearance.scroll = values[19] == "true";
+    appearance.visible_rows = number(20)?;
+    appearance.icon_size = number(21)?;
+    appearance.show_labels = values[22] == "true";
+    appearance.label_position = if values[23] == "1" {
         LabelPosition::Right
     } else {
         LabelPosition::Bottom
     };
-    appearance.label_size = number(23)?;
-    appearance.show_header = values[24] == "true";
-    appearance.header_bottom = values[25] == "1";
-    appearance.show_edit_button = values[26] == "true";
-    appearance.show_launch_all_button = values[27] == "true";
-    appearance.button_position = if values[28] == "1" {
+    appearance.label_size = number(24)?;
+    appearance.show_header = values[25] == "true";
+    appearance.header_bottom = values[26] == "1";
+    appearance.show_edit_button = values[27] == "true";
+    appearance.show_launch_all_button = values[28] == "true";
+    appearance.button_position = if values[29] == "1" {
         ButtonPosition::Top
     } else {
         ButtonPosition::Bottom
     };
-    appearance.button_alignment = match values[29].as_str() {
+    appearance.button_alignment = match values[30].as_str() {
         "0" => ButtonAlignment::Left,
         "1" => ButtonAlignment::Center,
         _ => ButtonAlignment::Right,
@@ -716,6 +732,18 @@ impl Drop for Manager {
     }
 }
 
+/// Something opened inside a popup, in place of its group.
+#[derive(Clone)]
+enum Level {
+    Group(String),
+    /// A folder on disk, with what it held when it was opened.
+    Folder {
+        name: String,
+        path: String,
+        entries: Vec<Entry>,
+    },
+}
+
 struct Slot {
     entry: usize,
     key: u64,
@@ -740,9 +768,19 @@ struct Popup {
     monitor: usize,
     work_area: RECT,
     /// Subfolders opened inside this popup, innermost last.
-    path: Vec<String>,
+    path: Vec<Level>,
+    /// What was typed to search the folder shown; its matches replace the entries.
+    query: String,
+    /// The folder on disk being read, to open once its contents arrive.
+    opening: Option<String>,
+    /// Stands in for icons that are loading or missing.
+    brand: Icon,
     title: Option<HWND>,
     back: Option<HWND>,
+    /// Replaces the group's own buttons while a folder on disk is shown.
+    explore: Option<HWND>,
+    /// Says why there are no icons.
+    empty: Option<HWND>,
     /// Where the folder title goes; None when the popup has no band, so subfolders add one.
     title_slot: Option<RECT>,
     show_title: bool,
@@ -768,8 +806,24 @@ struct Popup {
 }
 
 impl Popup {
+    /// The innermost group: the one shown, or the one holding the folder on disk shown.
     fn current(&self) -> &str {
-        self.path.last().unwrap_or(&self.group_id)
+        self.path
+            .iter()
+            .rev()
+            .find_map(|level| match level {
+                Level::Group(id) => Some(id.as_str()),
+                Level::Folder { .. } => None,
+            })
+            .unwrap_or(&self.group_id)
+    }
+
+    /// The folder on disk shown, if the popup is not showing a group.
+    fn folder(&self) -> Option<&str> {
+        match self.path.last() {
+            Some(Level::Folder { path, .. }) => Some(path),
+            _ => None,
+        }
     }
 
     fn page_height(&self) -> i32 {
@@ -840,6 +894,10 @@ pub struct Application {
     ole: Option<shell::OleApartment>,
     hover: Option<Hover>,
     automation: Option<IUIAutomation>,
+    /// The global shortcuts in place and what each opens; the position is its identifier.
+    hotkeys: Vec<(String, String)>,
+    /// Whether Windows itself has animations on.
+    motion: bool,
 }
 
 impl Application {
@@ -870,7 +928,7 @@ impl Application {
             taskbar_buttons: HashMap::new(),
             deferred_results: VecDeque::new(),
             selected: None,
-            brand: icons::brand()?,
+            brand: icons::brand(unsafe { GetSystemMetrics(SM_CXICON) })?,
             icon_cache: HashMap::new(),
             icon_order: VecDeque::new(),
             pending: HashSet::new(),
@@ -884,12 +942,19 @@ impl Application {
             ole: None,
             hover: None,
             automation: None,
+            hotkeys: Vec::new(),
+            motion: ui::system_animations(),
         })
     }
 
     pub fn initialize_shell(&mut self) {
         self.update_tray();
         self.update_hover();
+        self.update_hotkeys();
+        if self.config.settings.send_to {
+            // The executable may have moved since the last run.
+            self.job(Job::SendTo(true));
+        }
         if !self.config.groups.is_empty() {
             self.job(Job::EnsureBrand(self.config.clone()));
         }
@@ -918,7 +983,145 @@ impl Application {
             let anchor = self.taskbar_point(&id, point).unwrap_or(point);
             self.build_popup(&id, anchor, None, false, false, false)?;
         }
+        if !self.config.settings.launcher_hotkey.is_empty() {
+            self.build_popup(LAUNCHER, point, None, false, false, false)?;
+        }
         Ok(())
+    }
+
+    /// Brings the global shortcuts in line with the configuration and returns the ones Windows
+    /// refused, which another application is already using.
+    fn update_hotkeys(&mut self) -> Vec<String> {
+        let launcher = (
+            self.config.settings.launcher_hotkey.clone(),
+            LAUNCHER.to_string(),
+        );
+        let wanted: Vec<_> = std::iter::once(launcher)
+            .chain(
+                self.config
+                    .groups
+                    .iter()
+                    .map(|group| (group.hotkey.clone(), group.id.clone())),
+            )
+            .filter(|(hotkey, _)| !hotkey.is_empty())
+            .collect();
+        if wanted == self.hotkeys {
+            return Vec::new();
+        }
+        self.release_hotkeys();
+        self.hotkeys = wanted;
+        let mut refused = Vec::new();
+        for (index, (text, _)) in self.hotkeys.iter().enumerate() {
+            let registered = Hotkey::parse(text).is_some_and(|hotkey| unsafe {
+                RegisterHotKey(
+                    Some(self.host),
+                    index as i32,
+                    HOT_KEY_MODIFIERS(hotkey.modifiers) | MOD_NOREPEAT,
+                    hotkey.key,
+                )
+                .is_ok()
+            });
+            if !registered {
+                refused.push(text.clone());
+            }
+        }
+        refused
+    }
+
+    /// Frees the global shortcuts, so an editor can be told the ones already in use.
+    fn release_hotkeys(&mut self) {
+        for index in 0..self.hotkeys.len() {
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.host), index as i32);
+            }
+        }
+        self.hotkeys.clear();
+    }
+
+    /// Where a popup opened from the keyboard goes: over its group's taskbar button, or the
+    /// middle of the screen the pointer is on.
+    fn keyboard_anchor(&mut self, id: &str) -> POINT {
+        let mut cursor = POINT::default();
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let _ = GetCursorPos(&mut cursor);
+            let _ = GetMonitorInfoW(
+                MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            );
+        }
+        let area = monitor.rcWork;
+        let button = (id != LAUNCHER)
+            .then(|| self.taskbar_point(id, cursor))
+            .flatten();
+        button.unwrap_or(POINT {
+            x: (area.left + area.right) / 2,
+            y: area.top + (area.bottom - area.top) * 3 / 4,
+        })
+    }
+
+    fn open_from_keyboard(&mut self, id: &str) -> Result<(), String> {
+        let point = self.keyboard_anchor(id);
+        self.open_popup(id, point, None)?;
+        if let Some(popup) = self.popups.first().filter(|popup| popup.group_id == id) {
+            if !popup.slots.is_empty() && ui::selection(popup.list).is_none() {
+                ui::suppress(|| ui::select(popup.list, 0));
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds files another program passed, such as Explorer's Send to, to a group picked from a
+    /// menu, and shows it.
+    fn add_files(&mut self, files: Vec<String>, point: POINT) -> Result<(), String> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let groups: Vec<_> = self
+            .config
+            .ordered_groups()
+            .into_iter()
+            .take(40)
+            .map(|group| (group.id.clone(), group.name.replace('&', "&&")))
+            .collect();
+        let mut commands: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .map(|(index, (_, name))| (TRAY_GROUPS + index as u16, name.as_str()))
+            .collect();
+        if !commands.is_empty() {
+            commands.push((0, ""));
+        }
+        commands.push((NEW_GROUP, "New group..."));
+        match choose(self.host, &commands, point, true)? {
+            0 => return Ok(()),
+            NEW_GROUP => {
+                let before = self.config.groups.len();
+                self.manager_command(NEW_GROUP)?;
+                if self.config.groups.len() == before {
+                    return Ok(());
+                }
+            }
+            chosen => {
+                let (id, _) = groups
+                    .get(usize::from(chosen.saturating_sub(TRAY_GROUPS)))
+                    .ok_or("Group not found")?;
+                self.selected = Some(id.clone());
+            }
+        }
+        self.add_targets(
+            files
+                .into_iter()
+                .map(|path| (path, String::new()))
+                .collect(),
+        )?;
+        match self.selected.clone() {
+            Some(id) => self.open_popup(&id, point, None),
+            None => Ok(()),
+        }
     }
 
     fn taskbar_point(&mut self, id: &str, fallback: POINT) -> Option<POINT> {
@@ -1052,6 +1255,8 @@ impl Application {
         match request.action.clone() {
             Action::Manager => self.show_manager(),
             Action::Silent => Ok(()),
+            Action::Launcher => self.open_from_keyboard(LAUNCHER),
+            Action::Add(files) => self.add_files(files, point),
             Action::Quit => {
                 self.quitting = true;
                 Ok(())
@@ -1209,6 +1414,7 @@ impl Application {
                 (
                     "&File",
                     vec![
+                        (OPEN_LAUNCHER, "Search all groups..."),
                         (IMPORT, "Import backup / JSON..."),
                         (
                             IMPORT_FOLDER,
@@ -1244,6 +1450,7 @@ impl Application {
                     "&Application",
                     vec![
                         (ADD_FILES, "Add files..."),
+                        (ADD_FOLDER, "Add folder..."),
                         (ADD_MANUAL, "Add path / Shell identifier..."),
                         (ADD_SUBGROUP, "Add subgroup..."),
                         (EDIT_ENTRY, "Edit..."),
@@ -1483,6 +1690,18 @@ impl Application {
         self.refresh_manager();
         self.update_tray();
         self.update_hover();
+        let refused = self.update_hotkeys();
+        if !refused.is_empty() {
+            shell::message(
+                Some(self.owner()),
+                "AppStack",
+                &format!(
+                    "Your changes are saved, but Windows or another application already uses {}. Choose a different shortcut.",
+                    refused.join(", ")
+                ),
+                false,
+            );
+        }
         Ok(())
     }
 
@@ -1617,6 +1836,13 @@ impl Application {
     }
 
     fn edit_group(&mut self, create: bool) -> Result<(), String> {
+        self.release_hotkeys();
+        let result = self.group_editor(create);
+        self.update_hotkeys();
+        result
+    }
+
+    fn group_editor(&mut self, create: bool) -> Result<(), String> {
         let mut group = if create {
             Group::default()
         } else {
@@ -1639,7 +1865,7 @@ impl Application {
             preview_icons.push((entry.id.clone(), Icon(copied.0 as usize)));
         }
         if preview_icons.is_empty() {
-            preview_icons.push((String::new(), icons::brand()?));
+            preview_icons.push((String::new(), icons::brand(64)?));
         }
         let preview = ui::GroupPreview {
             group: group.clone(),
@@ -1694,6 +1920,17 @@ impl Application {
         apply_group_values(&mut group, &values)?;
         let mut candidate = self.config.clone();
         self.selected = Some(group.id.clone());
+        // A shortcut opens one thing, so choosing it here takes it from wherever it was.
+        if !group.hotkey.is_empty() {
+            for other in &mut candidate.groups {
+                if other.hotkey == group.hotkey {
+                    other.hotkey.clear();
+                }
+            }
+            if candidate.settings.launcher_hotkey == group.hotkey {
+                candidate.settings.launcher_hotkey.clear();
+            }
+        }
         if create {
             candidate.groups.push(group);
         } else if let Some(index) = self.group_index() {
@@ -1739,6 +1976,13 @@ impl Application {
             Field::text("Icon path (optional)", &entry.icon),
             Field::text("Tooltip (optional)", &entry.tooltip),
             Field::check("Run as administrator", entry.administrator),
+            Field::check("Show a folder's contents in the popup", entry.show_contents)
+                .enabling(&["Contents order"]),
+            Field::choice(
+                "Contents order",
+                &["Name", "Newest first"],
+                usize::from(entry.newest_first),
+            ),
         ];
         let Some(values) = self.form(
             if create {
@@ -1757,6 +2001,9 @@ impl Application {
         entry.icon = values[3].trim().into();
         entry.tooltip = values[4].clone();
         entry.administrator = values[5] == "true";
+        entry.show_contents =
+            values[6] == "true" && std::path::Path::new(values[1].trim()).is_dir();
+        entry.newest_first = values[7] == "1";
         let mut candidate = self.config.clone();
         if let Some(index) = index {
             candidate.groups[group_index].entries[index] = entry;
@@ -1805,6 +2052,13 @@ impl Application {
     }
 
     fn preferences(&mut self) -> Result<(), String> {
+        self.release_hotkeys();
+        let result = self.preferences_editor();
+        self.update_hotkeys();
+        result
+    }
+
+    fn preferences_editor(&mut self) -> Result<(), String> {
         let settings = &self.config.settings;
         let theme_index = |theme| match theme {
             Theme::System => 0,
@@ -1881,6 +2135,9 @@ impl Application {
                 "Hand cursor on clickable popup items",
                 settings.pointer_cursor,
             ),
+            Field::page("Integration"),
+            Field::hotkey("Search all groups with", &settings.launcher_hotkey),
+            Field::check("Show AppStack in Explorer's Send to menu", settings.send_to),
         ];
         if let Some(values) = self.form("Preferences", &fields)? {
             let themes = [Theme::System, Theme::Light, Theme::Dark];
@@ -1922,7 +2179,21 @@ impl Application {
                 settings.label_font = label;
             }
             settings.pointer_cursor = values[13] == "true";
+            settings.launcher_hotkey = Hotkey::parse(&values[14])
+                .map(|hotkey| hotkey.to_string())
+                .unwrap_or_default();
+            settings.send_to = values[15] == "true";
+            if settings.send_to != self.config.settings.send_to {
+                self.job(Job::SendTo(settings.send_to));
+            }
             self.job(Job::Startup(settings.start_with_windows));
+            if !candidate.settings.launcher_hotkey.is_empty() {
+                for group in &mut candidate.groups {
+                    if group.hotkey == candidate.settings.launcher_hotkey {
+                        group.hotkey.clear();
+                    }
+                }
+            }
             self.commit(candidate)?;
             ui::set_menu_theme(self.config.settings.main_theme);
             if let Some(manager) = &mut self.manager {
@@ -1961,6 +2232,14 @@ impl Application {
     ) -> Result<(), String> {
         match &entry.target {
             Target::Group(id) => self.open_popup(id, point, parent),
+            Target::Application(path) if entry.show_contents && parent.is_some() => {
+                if let Some(popup) = parent.and_then(|parent| self.popups.get_mut(parent)) {
+                    popup.opening = Some(path.clone());
+                    let popup = popup.window.0 as usize;
+                    self.job(Job::Folder { popup, entry });
+                }
+                Ok(())
+            }
             Target::Application(_) => {
                 self.job(Job::Launch(vec![entry]));
                 if self.config.settings.close_after_launch {
@@ -1983,6 +2262,7 @@ impl Application {
                 let mut group = self.selected_group().ok_or("No group selected")?.clone();
                 group.id = new_id();
                 group.name.push_str(" copy");
+                group.hotkey.clear();
                 for entry in &mut group.entries {
                     entry.id = new_id();
                 }
@@ -2013,8 +2293,9 @@ impl Application {
                 candidate.groups[group].entries.remove(entry);
                 self.commit(candidate)
             }
-            ADD_FILES => {
-                let paths = shell::select_files(self.owner(), false, true)?;
+            OPEN_LAUNCHER => self.open_from_keyboard(LAUNCHER),
+            ADD_FILES | ADD_FOLDER => {
+                let paths = shell::select_files(self.owner(), id == ADD_FOLDER, true)?;
                 if paths.is_empty() {
                     return Ok(());
                 }
@@ -2428,6 +2709,13 @@ impl Application {
                 Ok(())
             }
             ui::BEGIN_DRAG => {
+                if let Some(index) = self
+                    .popups
+                    .iter()
+                    .position(|popup| popup.list == event.window)
+                {
+                    return self.drag_out(index, event.first);
+                }
                 if !self.manager.as_ref().is_some_and(|manager| {
                     event.window == manager.groups || event.window == manager.entries
                 }) {
@@ -2480,7 +2768,7 @@ impl Application {
                     if let Some(group) = group {
                         let icon = jobs::group_icon(&self.store, &group.id);
                         let shortcut = shell::shortcut(&self.store, &group, icon.as_deref())?;
-                        shell::drag_shortcut(self.owner(), &shortcut)?;
+                        shell::drag_file(self.owner(), &shortcut)?;
                     }
                     return Ok(());
                 }
@@ -2622,6 +2910,9 @@ impl Application {
                     if id == BACK {
                         return self.navigate(index, None);
                     }
+                    if id == EXPLORE {
+                        return self.explore(index);
+                    }
                     if id == EDIT_GROUP || id == LAUNCH_ALL {
                         self.selected = Some(self.popups[index].current().to_string());
                         if id == EDIT_GROUP {
@@ -2634,6 +2925,10 @@ impl Application {
                     self.command(id)
                 }
             }
+            WM_HOTKEY => match self.hotkeys.get(event.first).cloned() {
+                Some((_, id)) => self.open_from_keyboard(&id),
+                None => Ok(()),
+            },
             WM_TIMER if event.first == UPDATES && event.window == self.host => {
                 if self.config.settings.check_updates {
                     self.job(Job::CheckUpdate(false));
@@ -2803,6 +3098,12 @@ impl Application {
                 Ok(())
             }
             WM_SETTINGCHANGE => {
+                if self.motion != ui::system_animations() {
+                    // Popups are built either to fade in or not, so the kept ones no longer fit.
+                    self.motion = !self.motion;
+                    self.hide_popups(0);
+                    self.parked.clear();
+                }
                 ui::set_menu_theme(self.config.settings.main_theme);
                 if let Some(manager) = &self.manager {
                     ui::apply_theme(
@@ -2907,6 +3208,7 @@ impl Application {
                             commands.push((0, ""));
                         }
                         commands.extend([
+                            (OPEN_LAUNCHER, "Search all groups..."),
                             (OPEN_MANAGER, "Open AppStack"),
                             (NEW_GROUP, "New group..."),
                             (SETTINGS, "Preferences..."),
@@ -2984,20 +3286,7 @@ impl Application {
                 } else if let Some(index) = self.popups.iter().position(|popup| {
                     popup.window == event.window || popup.viewport == event.window
                 }) {
-                    // Like the Edit button, editing acts on the folder the popup shows.
-                    let window = self.popups[index].window;
-                    let current = self.popups[index].current().to_string();
-                    let chosen = choose(
-                        window,
-                        &[(EDIT_GROUP, "Edit group..."), (NEW_GROUP, "New group...")],
-                        point,
-                        false,
-                    )?;
-                    if chosen == 0 {
-                        return Ok(());
-                    }
-                    self.selected = Some(current);
-                    self.manager_command(chosen)
+                    self.popup_menu(index, point, keyboard)
                 } else if self
                     .manager
                     .as_ref()
@@ -3123,6 +3412,32 @@ impl Application {
                     key,
                     result,
                 } => self.accept_icon(generation, key, result),
+                Completed::Folder {
+                    popup,
+                    entry,
+                    result,
+                } => {
+                    let Target::Application(path) = entry.target else {
+                        continue;
+                    };
+                    // The popup may have closed or gone elsewhere while the disk answered.
+                    let Some(index) = self.popups.iter().position(|open| {
+                        open.window.0 as usize == popup && open.opening.as_ref() == Some(&path)
+                    }) else {
+                        continue;
+                    };
+                    self.popups[index].opening = None;
+                    let entries = result
+                        .map_err(|error| format!("Could not open {}: {error}", entry.name))?;
+                    self.navigate(
+                        index,
+                        Some(Level::Folder {
+                            name: entry.name,
+                            path,
+                            entries,
+                        }),
+                    )?;
+                }
             }
         }
         Ok(())
@@ -3217,10 +3532,10 @@ impl Application {
         foreground: bool,
     ) -> Result<(), String> {
         let settings = &self.config.settings;
-        let animation = (animate && settings.animations).then_some(settings.animation);
+        let animation = (animate && self.animated()).then_some(settings.animation);
         let mut trace = Trace::new();
         if let Some(parent) = parent {
-            return self.navigate(parent, Some(id));
+            return self.navigate(parent, Some(Level::Group(id.into())));
         }
         if let Some(popup) = self.popups.first_mut().filter(|popup| popup.group_id == id) {
             // A click on the icon that a popup opened under keeps it and gives it the keyboard.
@@ -3275,13 +3590,17 @@ impl Application {
                 let window = popup.window;
                 let focus = popup.list;
                 // Like the Start menu, a reopened popup starts at the first page of its root.
-                let moved = !popup.path.is_empty() || popup.scroll != 0 || popup.target != 0;
+                let moved = !popup.path.is_empty()
+                    || !popup.query.is_empty()
+                    || popup.scroll != 0
+                    || popup.target != 0;
                 let mut popup = popup;
                 popup.hovered = !foreground;
                 self.popups.push(popup);
                 let index = self.popups.len() - 1;
                 if moved {
                     self.popups[index].path.clear();
+                    self.popups[index].query.clear();
                     self.show_folder(index)?;
                 }
                 trace.mark("placed");
@@ -3292,7 +3611,7 @@ impl Application {
                 trace.write("reused");
                 return Ok(());
             }
-            let mut group = self.config.group(id).ok_or("Group not found")?.clone();
+            let mut group = self.config.view(id).ok_or("Group not found")?.into_owned();
             let entries = if group.appearance.sort == SortMode::Manual {
                 std::mem::take(&mut group.entries)
             } else {
@@ -3306,7 +3625,7 @@ impl Application {
                 // Layered only to fade in; a layered window stays hidden until given an opacity.
                 WS_EX_TOOLWINDOW
                     | WS_EX_TOPMOST
-                    | if self.config.settings.animations {
+                    | if self.animated() {
                         WS_EX_LAYERED
                     } else {
                         WINDOW_EX_STYLE(0)
@@ -3357,10 +3676,20 @@ impl Application {
                 .then_some(appearance.button_position == ButtonPosition::Bottom);
             let top_band = title_band == Some(false) || button_band == Some(false);
             let bottom_band = title_band == Some(true) || button_band == Some(true);
-            let folders = self.config.folders(id);
+            let folders: Vec<&Group> = if id == LAUNCHER {
+                std::iter::once(&group).chain(&self.config.groups).collect()
+            } else {
+                self.config.folders(id)
+            };
+            // A folder on disk can hold any number of files, so it gets every column and the strip.
+            let stacks = folders
+                .iter()
+                .any(|folder| folder.entries.iter().any(|entry| entry.show_contents))
+                || entries.iter().any(|entry| entry.show_contents);
             let widest = folders
                 .iter()
                 .map(|folder| folder.entries.len())
+                .chain([entries.len(), if stacks { appearance.columns } else { 0 }])
                 .max()
                 .unwrap_or(0);
             // Like Tailwind's border-box: the border sits inside, before the padding.
@@ -3385,7 +3714,7 @@ impl Application {
             let overflow = rows as i32 * cell_height - look.gap.1 > viewport_height;
             // Subfolders reuse this width, so a popup that can open one keeps the side strip.
             // Paged groups only need room for the dots; scrolling ones need a scroll bar.
-            let gutter = match (overflow || folders.len() > 1, appearance.scroll) {
+            let gutter = match (overflow || folders.len() > 1 || stacks, appearance.scroll) {
                 (false, _) => 0,
                 (true, true) => ui::scale(14, dpi),
                 (true, false) => scrollbar,
@@ -3410,6 +3739,7 @@ impl Application {
                 let longest = folders
                     .iter()
                     .flat_map(|folder| &folder.entries)
+                    .chain(&entries)
                     .map(|entry| ui::text_width(&fonts[0], &entry.name))
                     .max()
                     .unwrap_or(0);
@@ -3559,6 +3889,7 @@ impl Application {
                 LPARAM(((cell_width as u32 & 0xFFFF) | ((cell_height as u32) << 16)) as isize),
             );
             let images = Images::new(look.icon);
+            let brand = icons::brand(look.icon)?;
             ui::send(
                 list,
                 LVM_SETIMAGELIST,
@@ -3656,23 +3987,6 @@ impl Application {
             let accent = parse_color(&appearance.accent);
             ui::apply_theme(window, settings.popup_theme, &[], accent);
             ui::apply_theme(viewport, settings.popup_theme, &[list], accent);
-            if entries.is_empty() {
-                let empty = ui::child(
-                    viewport,
-                    w!("STATIC"),
-                    "No applications",
-                    6,
-                    WINDOW_STYLE(0),
-                    &fonts[0],
-                )?;
-                ui::place(
-                    empty,
-                    ui::scale(12, dpi),
-                    ui::scale(12, dpi),
-                    width - margin * 2,
-                    ui::scale(24, dpi),
-                );
-            }
             trace.mark("theme");
             let index = self.popups.len();
             self.popups.push(Popup {
@@ -3694,8 +4008,13 @@ impl Application {
                 monitor: monitor.0 as usize,
                 work_area: info.rcWork,
                 path: Vec::new(),
+                query: String::new(),
+                opening: None,
+                brand,
                 title,
                 back: None,
+                explore: None,
+                empty: None,
                 title_slot,
                 show_title: appearance.show_header,
                 grown: false,
@@ -3715,6 +4034,8 @@ impl Application {
                 hovered: !foreground,
                 outside: None,
             });
+            self.show_empty(index)?;
+            drop_target::refuse(window, id == LAUNCHER);
             self.render_popup(index)?;
             trace.mark("item_controls");
             if activate {
@@ -3771,7 +4092,7 @@ impl Application {
                     || popup.slots[slot_index].entry != entry_index
                     || popup.slots[slot_index].key != key
                 {
-                    let icon = self.icon_cache.get(&key).unwrap_or(&self.brand);
+                    let icon = self.icon_cache.get(&key).unwrap_or(&popup.brand);
                     let image = popup.images.shared(key, icon.handle());
                     let mut name = wide(&entry.name);
                     let item = LVITEMW {
@@ -3889,12 +4210,28 @@ impl Application {
     }
 
     pub fn keyboard(&mut self, message: &MSG) -> Result<bool, String> {
+        if message.message == WM_CHAR {
+            return self.type_search(message);
+        }
         if message.message != WM_KEYDOWN {
             return Ok(false);
         }
         let key = message.wParam.0 as u16;
         let root = unsafe { GetAncestor(message.hwnd, GA_ROOT) };
         if let Some(index) = self.popups.iter().position(|popup| popup.window == root) {
+            if !self.popups[index].query.is_empty()
+                && message.hwnd == self.popups[index].list
+                && (key == VK_ESCAPE.0 || key == VK_BACK.0)
+            {
+                let query = &mut self.popups[index].query;
+                if key == VK_BACK.0 {
+                    query.pop();
+                } else {
+                    query.clear();
+                }
+                self.show_folder(index)?;
+                return Ok(true);
+            }
             if !self.popups[index].path.is_empty()
                 && (key == VK_ESCAPE.0
                     || (key == VK_BACK.0 && message.hwnd == self.popups[index].list))
@@ -3926,7 +4263,12 @@ impl Application {
                 if message.hwnd != popup.list {
                     return Ok(false);
                 }
-                let selected = ui::selection(popup.list).unwrap_or(0);
+                let Some(selected) = ui::selection(popup.list) else {
+                    // Nothing is highlighted, so the first key only shows where the keyboard
+                    // is: Enter must never open something the user did not see selected.
+                    ui::suppress(|| ui::select(popup.list, 0));
+                    return Ok(true);
+                };
                 let current = popup
                     .slots
                     .get(selected)
@@ -4011,26 +4353,52 @@ impl Application {
         Ok(false)
     }
 
-    /// Opens a subfolder inside its popup like the Start menu, or goes back with `None`. With
-    /// popup animations on, the content slides between the two folders inside the list.
-    fn navigate(&mut self, index: usize, id: Option<&str>) -> Result<(), String> {
+    /// Typing in a popup searches what it shows, like the Start menu.
+    fn type_search(&mut self, message: &MSG) -> Result<bool, String> {
+        let Some(index) = self
+            .popups
+            .iter()
+            .position(|popup| popup.list == message.hwnd)
+        else {
+            return Ok(false);
+        };
+        let query = &mut self.popups[index].query;
+        let Some(typed) = char::from_u32(message.wParam.0 as u32).filter(|typed| {
+            !typed.is_control() && !(query.is_empty() && typed.is_whitespace()) && query.len() < 100
+        }) else {
+            return Ok(false);
+        };
+        query.push(typed);
+        self.show_folder(index)?;
+        Ok(true)
+    }
+
+    /// Opens a folder inside its popup like the Start menu, or goes back with `None`: out of a
+    /// search first, then up a folder. With popup animations on, the content slides between the
+    /// two folders inside the list.
+    fn navigate(&mut self, index: usize, level: Option<Level>) -> Result<(), String> {
+        let animated = self.animated();
         let Some(popup) = self.popups.get_mut(index) else {
             return Ok(());
         };
-        match id {
-            Some(id) => popup.path.push(id.into()),
-            None => {
+        let forward = level.is_some();
+        match level {
+            Some(level) => popup.path.push(level),
+            None if popup.query.is_empty() => {
                 popup.path.pop();
             }
+            None => {}
         }
+        popup.query.clear();
+        popup.opening = None;
         let list = popup.list;
-        let slide = self.config.settings.animations
+        let slide = animated
             && unsafe { IsWindowVisible(popup.window).as_bool() }
             && ui::freeze_folder(list);
         let result = self.load_folder(index);
         if slide {
             match result {
-                Ok(()) => ui::slide_folder(list, id.is_some()),
+                Ok(()) => ui::slide_folder(list, forward),
                 Err(_) => ui::cancel_slide(list),
             }
         }
@@ -4047,24 +4415,38 @@ impl Application {
     /// Loads the popup's current folder in place, keeping the root group's layout.
     fn load_folder(&mut self, index: usize) -> Result<(), String> {
         let popup = &self.popups[index];
-        let group = self
-            .config
-            .group(popup.current())
-            .ok_or("Group not found")?;
-        let name = group.name.clone();
-        let entries: Vec<Entry> = group.ordered_entries().into_iter().cloned().collect();
-        let accent = self
-            .config
-            .group(&popup.group_id)
-            .and_then(|root| parse_color(&root.appearance.accent));
+        let query = popup.query.as_str();
+        let searching = !query.is_empty();
+        let (name, entries) = match popup.path.last() {
+            Some(Level::Folder { entries, .. }) if searching => {
+                (String::new(), best_matches(entries, query))
+            }
+            Some(Level::Folder { name, entries, .. }) => (name.clone(), entries.clone()),
+            _ if searching => (String::new(), self.config.search(popup.current(), query)),
+            _ => {
+                let group = self.config.view(popup.current()).ok_or("Group not found")?;
+                let entries = group.ordered_entries().into_iter().cloned().collect();
+                (group.name.clone(), entries)
+            }
+        };
+        let name = if searching {
+            format!("Search: {query}")
+        } else {
+            name
+        };
+        let in_folder = popup.folder().is_some();
+        let refused = in_folder || popup.current() == LAUNCHER;
         let theme = self.config.settings.popup_theme;
         let appearance = self
             .config
-            .group(&popup.group_id)
+            .view(&popup.group_id)
             .map(|root| root.appearance.clone())
             .unwrap_or_default();
+        let accent = parse_color(&appearance.accent);
         let popup = &mut self.popups[index];
-        let depth = popup.path.len();
+        drop_target::refuse(popup.window, refused);
+        // Anything but the popup's own group needs a way back and a title.
+        let nested = searching || !popup.path.is_empty();
         let gap = ui::scale(6, popup.dpi);
         // Moving and resizing would otherwise paint intermediate states and copy stale pixels.
         // Only a visible popup is frozen: re-enabling redraw marks a window visible.
@@ -4082,8 +4464,8 @@ impl Application {
         popup.scroll = 0;
         popup.target = 0;
         // A popup without bands grows one band upwards to hold the back arrow.
-        if popup.title_slot.is_none() && popup.grown != (depth > 0) {
-            popup.grown = depth > 0;
+        if popup.title_slot.is_none() && popup.grown != nested {
+            popup.grown = nested;
             let delta = if popup.grown { popup.band } else { -popup.band };
             let mut bounds = RECT::default();
             unsafe {
@@ -4114,8 +4496,18 @@ impl Application {
             let _ = GetWindowRect(popup.window, &mut frame);
             let _ = GetWindowRect(popup.viewport, &mut viewport);
             let chrome = frame.bottom - frame.top - popup.viewport_height;
-            let height = (appearance.visible_rows(rows) as i32 * popup.cell_height
-                - popup.look.gap.1)
+            let shown = if in_folder && !appearance.scroll {
+                rows.min(FOLDER_ROWS)
+            } else {
+                appearance.visible_rows(rows)
+            };
+            let wanted = if searching {
+                // Results change with every key; a popup that jumped around would be hard to read.
+                popup.viewport_height
+            } else {
+                shown as i32 * popup.cell_height - popup.look.gap.1
+            };
+            let height = wanted
                 .min(
                     popup.work_area.bottom
                         - popup.work_area.top
@@ -4182,9 +4574,50 @@ impl Application {
             right: popup.width - popup.margin - gap / 2,
             bottom: popup.vertical_margin + popup.band,
         }));
+        let mut created = false;
+        // The group's own buttons mean nothing for a folder on disk, which can open in Explorer.
+        let mut place = None;
+        for id in [EDIT_GROUP, LAUNCH_ALL] {
+            if let Ok(button) = unsafe { GetDlgItem(Some(popup.window), i32::from(id)) } {
+                place = Some(button);
+                unsafe {
+                    let _ = ShowWindow(button, if in_folder { SW_HIDE } else { SW_SHOWNA });
+                }
+            }
+        }
+        if let Some(button) = place {
+            if in_folder && popup.explore.is_none() {
+                popup.explore = Some(ui::ghost_button(
+                    popup.window,
+                    "Open in Explorer",
+                    ui::lucide::FOLDER_OPEN,
+                    EXPLORE,
+                    &popup.fonts[2],
+                )?);
+                created = true;
+            }
+            if let Some(explore) = popup.explore {
+                unsafe {
+                    let mut bounds = RECT::default();
+                    let _ = GetWindowRect(button, &mut bounds);
+                    let mut origin = POINT {
+                        x: bounds.left,
+                        y: bounds.top,
+                    };
+                    let _ = ScreenToClient(popup.window, &mut origin);
+                    ui::place(
+                        explore,
+                        origin.x,
+                        origin.y,
+                        bounds.right - bounds.left,
+                        bounds.bottom - bounds.top,
+                    );
+                    let _ = ShowWindow(explore, if in_folder { SW_SHOWNA } else { SW_HIDE });
+                }
+            }
+        }
         if let Some(slot) = slot {
-            let mut created = false;
-            if depth > 0 && popup.back.is_none() {
+            if nested && popup.back.is_none() {
                 popup.back = Some(ui::ghost_button(
                     popup.window,
                     "Back",
@@ -4194,7 +4627,7 @@ impl Application {
                 )?);
                 created = true;
             }
-            if depth > 0 && popup.title.is_none() {
+            if nested && popup.title.is_none() {
                 popup.title = Some(ui::child(
                     popup.window,
                     w!("STATIC"),
@@ -4216,9 +4649,9 @@ impl Application {
                     size,
                 );
                 unsafe {
-                    let _ = ShowWindow(back, if depth > 0 { SW_SHOWNA } else { SW_HIDE });
+                    let _ = ShowWindow(back, if nested { SW_SHOWNA } else { SW_HIDE });
                 }
-                if depth > 0 {
+                if nested {
                     left += size + gap;
                 }
             }
@@ -4234,16 +4667,13 @@ impl Application {
                 unsafe {
                     let _ = ShowWindow(
                         title,
-                        if depth > 0 || popup.show_title {
+                        if nested || popup.show_title {
                             SW_SHOWNA
                         } else {
                             SW_HIDE
                         },
                     );
                 }
-            }
-            if created {
-                ui::apply_theme(popup.window, theme, &[], accent);
             }
         } else {
             // Back at the root of a popup that grew a band for its subfolders: the band is gone,
@@ -4253,6 +4683,9 @@ impl Application {
                     let _ = ShowWindow(control, SW_HIDE);
                 }
             }
+        }
+        if created {
+            ui::apply_theme(popup.window, theme, &[], accent);
         }
         ui::set_text(popup.window, &name);
         let rows = popup.entries.len().div_ceil(popup.columns) as i32;
@@ -4267,8 +4700,15 @@ impl Application {
         ui::place(popup.list, list_left, 0, list_width, popup.viewport_height);
         ui::track_hover(popup.list, None);
         let corners = ui::popup_corners(popup.window, popup.frame, popup.dpi);
-        let result = self.render_popup(index);
-        let window = self.popups[index].window;
+        let result = self
+            .show_empty(index)
+            .and_then(|()| self.render_popup(index));
+        let popup = &self.popups[index];
+        let window = popup.window;
+        if searching && !popup.entries.is_empty() {
+            // Enter opens the best match.
+            ui::suppress(|| ui::select(popup.list, 0));
+        }
         if visible {
             ui::send(window, WM_SETREDRAW, WPARAM(1), LPARAM(0));
             unsafe {
@@ -4283,15 +4723,185 @@ impl Application {
         result.and(corners)
     }
 
+    /// Says that the folder shown is empty, or that nothing matches the search.
+    fn show_empty(&mut self, index: usize) -> Result<(), String> {
+        let popup = &mut self.popups[index];
+        if popup.entries.is_empty() && popup.empty.is_none() {
+            let label = ui::child(
+                popup.viewport,
+                w!("STATIC"),
+                "",
+                6,
+                WINDOW_STYLE(0),
+                &popup.fonts[0],
+            )?;
+            ui::place(
+                label,
+                ui::scale(12, popup.dpi),
+                ui::scale(12, popup.dpi),
+                popup.width - popup.margin * 2 - ui::scale(24, popup.dpi),
+                ui::scale(24, popup.dpi),
+            );
+            popup.empty = Some(label);
+        }
+        if let Some(label) = popup.empty {
+            let text = if !popup.query.is_empty() {
+                "No matches"
+            } else if popup.folder().is_some() {
+                "This folder is empty"
+            } else {
+                "No applications"
+            };
+            ui::set_text(label, text);
+            unsafe {
+                // Above the list, which fills the same area.
+                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                let _ = SetWindowPos(label, Some(HWND_TOP), 0, 0, 0, 0, flags);
+                let _ = ShowWindow(
+                    label,
+                    if popup.entries.is_empty() {
+                        SW_SHOWNA
+                    } else {
+                        SW_HIDE
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Opens the folder on disk a popup shows in Explorer.
+    fn explore(&mut self, index: usize) -> Result<(), String> {
+        let Some(path) = self.popups[index].folder().map(std::path::PathBuf::from) else {
+            return Ok(());
+        };
+        self.hide_popups(0);
+        shell::open_path(&path)
+    }
+
+    /// Lets an application or file be dragged out of a popup, into a folder or another program.
+    fn drag_out(&mut self, index: usize, slot: usize) -> Result<(), String> {
+        let popup = &self.popups[index];
+        let Some(entry) = popup
+            .slots
+            .get(slot)
+            .and_then(|slot| popup.entries.get(slot.entry))
+        else {
+            return Ok(());
+        };
+        let Target::Application(path) = &entry.target else {
+            return Ok(());
+        };
+        let path = std::path::PathBuf::from(path);
+        if !path.exists() {
+            return Ok(());
+        }
+        let window = popup.window;
+        let refused = popup.folder().is_some() || popup.current() == LAUNCHER;
+        // Dropped back on its own popup it would only be added again.
+        drop_target::refuse(window, true);
+        let result = shell::drag_file(window, &path);
+        drop_target::refuse(window, refused);
+        result
+    }
+
+    /// A popup's context menu: what can be done with the item under it, then with the folder.
+    fn popup_menu(&mut self, index: usize, point: POINT, keyboard: bool) -> Result<(), String> {
+        let popup = &self.popups[index];
+        let (window, folder) = (popup.window, popup.folder().is_some());
+        let current = popup.current().to_string();
+        let slot = if keyboard {
+            ui::selection(popup.list)
+        } else {
+            self.tile_at(index, point).map(|(slot, _)| slot)
+        };
+        let entry = slot
+            .and_then(|slot| popup.slots.get(slot))
+            .and_then(|slot| popup.entries.get(slot.entry))
+            .cloned();
+        let mut commands = Vec::new();
+        if let Some(entry) = &entry {
+            commands.push((TILE_OPEN, "Open"));
+            if let Target::Application(path) = &entry.target {
+                let path = std::path::Path::new(path);
+                if !entry.show_contents && !path.is_dir() {
+                    commands.push((TILE_ADMIN, "Run as administrator"));
+                }
+                if path.exists() {
+                    commands.push((TILE_REVEAL, "Open file location"));
+                }
+            }
+            let own = self
+                .config
+                .group(&current)
+                .is_some_and(|group| group.entries.iter().any(|own| own.id == entry.id));
+            if own {
+                commands.push((TILE_REMOVE, "Remove from this group"));
+            }
+            commands.push((0, ""));
+        }
+        if folder {
+            commands.push((EXPLORE, "Open in Explorer"));
+        }
+        if current != LAUNCHER {
+            commands.push((EDIT_GROUP, "Edit group..."));
+        }
+        commands.push((NEW_GROUP, "New group..."));
+        let chosen = choose(window, &commands, point, false)?;
+        match (chosen, entry) {
+            (0, _) => Ok(()),
+            (EXPLORE, _) => self.explore(index),
+            (TILE_OPEN, Some(entry)) => self.launch_entry(entry, point, Some(index)),
+            (TILE_ADMIN, Some(mut entry)) => {
+                entry.administrator = true;
+                self.launch_entry(entry, point, Some(index))
+            }
+            (TILE_REVEAL, Some(entry)) => {
+                self.hide_popups(0);
+                match &entry.target {
+                    Target::Application(path) => shell::reveal(path),
+                    Target::Group(_) => Ok(()),
+                }
+            }
+            (TILE_REMOVE, Some(entry)) => {
+                let mut candidate = self.config.clone();
+                if let Some(group) = candidate
+                    .groups
+                    .iter_mut()
+                    .find(|group| group.id == current)
+                {
+                    group.entries.retain(|own| own.id != entry.id);
+                }
+                self.rebuild_popup(index, candidate)
+            }
+            (command, _) => {
+                // Like the Edit button, editing acts on the folder the popup shows.
+                if current != LAUNCHER {
+                    self.selected = Some(current);
+                }
+                self.manager_command(command)
+            }
+        }
+    }
+
     /// Turns to a page with a short slide driven by the viewport timer.
     fn go_page(&mut self, index: usize, page: i32) {
+        let motion = self.motion;
         let popup = &mut self.popups[index];
         popup.target = page.clamp(0, popup.page_count() - 1) * popup.page_height();
         if popup.target != popup.scroll {
+            if !motion {
+                popup.scroll = popup.target;
+            }
             unsafe {
                 SetTimer(Some(popup.viewport), ANIMATION, 15, None);
             }
         }
+    }
+
+    /// Popups move only if both AppStack's setting and Windows' own allow it.
+    fn animated(&self) -> bool {
+        self.config.settings.animations && self.motion
     }
 
     /// Lets applications be dropped on a popup like on a folder, once it has been painted.
@@ -4314,9 +4924,9 @@ impl Application {
         }
     }
 
-    /// The subgroup tile under a screen point, which takes a drop like a folder icon does, and
-    /// the point in its list.
-    fn subgroup_at(&self, index: usize, point: POINT) -> Option<(String, POINT)> {
+    /// The tile under a screen point, as its position among the visible ones, and the point in
+    /// the popup's list.
+    fn tile_at(&self, index: usize, point: POINT) -> Option<(usize, POINT)> {
         let popup = &self.popups[index];
         let mut client = point;
         let mut bounds = RECT::default();
@@ -4324,12 +4934,18 @@ impl Application {
             let _ = ScreenToClient(popup.list, &mut client);
             let _ = GetClientRect(popup.list, &mut bounds);
         }
-        if !(bounds.left..bounds.right).contains(&client.x)
-            || !(bounds.top..bounds.bottom).contains(&client.y)
-        {
+        if !contains(&bounds, client) {
             return None;
         }
-        let slot = popup.slots.get(ui::hit_item(popup.list, client)?)?;
+        Some((ui::hit_item(popup.list, client)?, client))
+    }
+
+    /// The subgroup tile under a screen point, which takes a drop like a folder icon does, and
+    /// the point in its list.
+    fn subgroup_at(&self, index: usize, point: POINT) -> Option<(String, POINT)> {
+        let (slot, client) = self.tile_at(index, point)?;
+        let popup = &self.popups[index];
+        let slot = popup.slots.get(slot)?;
         match &popup.entries.get(slot.entry)?.target {
             Target::Group(id) => Some((id.clone(), client)),
             Target::Application(_) => None,
@@ -4348,17 +4964,7 @@ impl Application {
             Some((id, _)) => id,
             None => self.popups[index].current().to_string(),
         };
-        let popup = &self.popups[index];
-        let (window, root, path, dpi) = (
-            popup.window,
-            popup.group_id.clone(),
-            popup.path.clone(),
-            popup.dpi,
-        );
-        let mut bounds = RECT::default();
-        unsafe {
-            let _ = GetWindowRect(window, &mut bounds);
-        }
+        let window = self.popups[index].window;
         let mut items = dropped.items;
         let mut moved = Vec::new();
         if dropped.moving {
@@ -4404,6 +5010,17 @@ impl Application {
             .find(|group| group.id == target)
             .ok_or("Group not found")?;
         append_targets(group, items);
+        self.rebuild_popup(index, candidate)
+    }
+
+    /// Saves a change made from an open popup and reopens it where it was.
+    fn rebuild_popup(&mut self, index: usize, candidate: Config) -> Result<(), String> {
+        let popup = &self.popups[index];
+        let (root, path, dpi) = (popup.group_id.clone(), popup.path.clone(), popup.dpi);
+        let mut bounds = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(popup.window, &mut bounds);
+        }
         self.apply(candidate, false)?;
         // Anchored at its old bottom center, the rebuilt popup grows upwards as it opens.
         self.build_popup(
@@ -4420,7 +5037,11 @@ impl Application {
         let Some(index) = self.popups.iter().position(|popup| popup.group_id == root) else {
             return Ok(());
         };
-        if !path.is_empty() && path.iter().all(|id| self.config.group(id).is_some()) {
+        let remains = |level: &Level| match level {
+            Level::Group(id) => self.config.group(id).is_some(),
+            Level::Folder { .. } => true,
+        };
+        if !path.is_empty() && path.iter().all(remains) {
             self.popups[index].path = path;
             self.show_folder(index)?;
         }
@@ -4462,6 +5083,7 @@ impl Application {
         for mut popup in self.popups.split_off(from).into_iter().rev() {
             ui::track_hover(popup.list, None);
             popup.outside = None;
+            popup.opening = None;
             unsafe {
                 let _ = KillTimer(Some(popup.viewport), ANIMATION);
                 let _ = KillTimer(Some(popup.window), WATCH);
@@ -4475,7 +5097,7 @@ impl Application {
             }
             self.parked.push_front(popup);
         }
-        while self.parked.len() > 4 {
+        while self.parked.len() > 5 {
             self.parked.pop_back();
         }
     }
@@ -4500,6 +5122,7 @@ fn append_targets(group: &mut Group, targets: Vec<(String, String)>) {
             continue;
         }
         group.entries.push(Entry {
+            show_contents: std::path::Path::new(&path).is_dir(),
             name: if name.is_empty() {
                 display_name(&path)
             } else {
@@ -4526,13 +5149,14 @@ fn command_icon(id: u16) -> Option<usize> {
         NEW_GROUP => icon::FOLDER_PLUS,
         EDIT_GROUP | EDIT_ENTRY => icon::PENCIL,
         DUPLICATE_GROUP => icon::COPY,
-        DELETE_GROUP | DELETE_ENTRY => icon::TRASH_2,
-        OPEN_GROUP => icon::FOLDER_OPEN,
+        DELETE_GROUP | DELETE_ENTRY | TILE_REMOVE => icon::TRASH_2,
+        OPEN_GROUP | TILE_REVEAL | EXPLORE => icon::FOLDER_OPEN,
+        OPEN_LAUNCHER => icon::SEARCH,
         SHORTCUT => icon::LINK,
         ADD_FILES => icon::PLUS,
         ADD_SUBGROUP => icon::FOLDER_TREE,
-        LAUNCH_ENTRY => icon::PLAY,
-        LAUNCH_ADMIN => icon::SHIELD,
+        LAUNCH_ENTRY | TILE_OPEN => icon::PLAY,
+        LAUNCH_ADMIN | TILE_ADMIN => icon::SHIELD,
         LAUNCH_ALL => icon::SQUARE_ARROW_OUT_UP_RIGHT,
         SETTINGS => icon::SETTINGS,
         CHECK_UPDATES | REGENERATE => icon::REFRESH_CW,
@@ -4639,6 +5263,7 @@ impl Application {
 
 impl Drop for Application {
     fn drop(&mut self) {
+        self.release_hotkeys();
         for (id, _) in &self.tray_ids {
             shell::tray(
                 self.host,
@@ -4732,6 +5357,8 @@ mod tests {
         (look.grid_icon, look.mosaic_icon, look.stack_icon) = (true, false, true);
         look.icon = "C:\\icon.ico".into();
         look.show_on_tray = true;
+        group.hotkey = "Ctrl+Alt+D".into();
+        let look = &mut group.appearance;
         look.card_layout = true;
         look.corner_radius = ROUNDING_PRESETS[3].1;
         look.tile_radius = ROUNDING_PRESETS[5].1;
@@ -4763,7 +5390,7 @@ mod tests {
             .collect();
         let mut edited = Group::default();
         apply_group_values(&mut edited, &values).unwrap();
-        assert_eq!(edited.name, group.name);
+        assert_eq!((edited.name, edited.hotkey), (group.name, group.hotkey));
         assert_eq!(
             serde_json::to_value(&edited.appearance).unwrap(),
             serde_json::to_value(&group.appearance).unwrap()
@@ -4816,7 +5443,7 @@ mod tests {
     #[test]
     fn image_list_reuses_shared_icons_and_resets_keys_when_cleared() {
         let mut images = Images::new(32);
-        let icon = icons::brand().unwrap();
+        let icon = icons::brand(32).unwrap();
         assert_eq!(images.shared(1, icon.handle()), 0);
         assert_eq!(images.shared(1, icon.handle()), 0);
         assert_eq!(images.shared(2, icon.handle()), 1);

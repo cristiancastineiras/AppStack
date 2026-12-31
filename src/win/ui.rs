@@ -1,14 +1,18 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::shell::{failure, wide};
-use appstack::model::{
-    Animation, Appearance, ButtonPosition, Group, LabelPosition, ROUNDED_FULL, Settings,
-    TITLE_FONT, Theme,
+use appstack::{
+    hotkey,
+    model::{
+        Animation, Appearance, ButtonPosition, Group, LabelPosition, ROUNDED_FULL, Settings,
+        TITLE_FONT, Theme,
+    },
 };
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     mem::size_of,
+    sync::LazyLock,
 };
 use windows::{
     Win32::{
@@ -137,7 +141,7 @@ pub unsafe extern "system" fn procedure(
         }
         WM_CLOSE | WM_SIZE | WM_ACTIVATE | WM_DPICHANGED | WM_SETTINGCHANGE | WM_DISPLAYCHANGE
         | WM_CONTEXTMENU | WM_LBUTTONUP | WM_MOUSEMOVE | WM_VSCROLL | WM_MOUSEWHEEL | WM_TIMER
-        | WM_CAPTURECHANGED | ASYNC | TRAY => {
+        | WM_CAPTURECHANGED | WM_HOTKEY | ASYNC | TRAY => {
             if code == WM_DPICHANGED {
                 let rectangle = *(second.0 as *const RECT);
                 let _ = SetWindowPos(
@@ -299,7 +303,7 @@ pub unsafe extern "system" fn procedure(
         WM_COPYDATA if second.0 != 0 => {
             RECEIVED.with(|received| received.set(epoch_us()));
             let data = &*(second.0 as *const COPYDATASTRUCT);
-            if data.dwData != 0x41505354 || data.cbData > 16_384 || data.lpData.is_null() {
+            if data.dwData != 0x41505354 || data.cbData > 1 << 20 || data.lpData.is_null() {
                 return LRESULT(0);
             }
             let bytes = std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize);
@@ -434,7 +438,15 @@ pub fn received_us() -> u128 {
 pub mod lucide {
     include!(concat!(env!("OUT_DIR"), "/lucide.rs"));
 }
-static LUCIDE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lucide.bin"));
+static LUCIDE: LazyLock<Vec<u8>> =
+    LazyLock::new(|| inflate(include_bytes!(concat!(env!("OUT_DIR"), "/lucide.z"))));
+
+/// Data build.rs compressed into the executable.
+fn inflate(bytes: &[u8]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(bytes), &mut data);
+    data
+}
 
 /// An icon tinted with `color` (a COLORREF) at the smallest rendered size covering `size`:
 /// premultiplied for AlphaBlend and menus, straight for icon handles.
@@ -2031,9 +2043,11 @@ impl Font {
 /// Registers the default fonts for this process only; Windows never sees them installed.
 pub fn load_fonts() {
     for data in [
-        include_bytes!("../../fonts/Inter-Regular.ttf").as_slice(),
-        include_bytes!("../../fonts/SpaceGrotesk-SemiBold.ttf").as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/Inter-Regular.z")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/SpaceGrotesk-SemiBold.z")).as_slice(),
     ] {
+        // Windows copies the font, so the inflated bytes are only needed for the call.
+        let data = inflate(data);
         let mut count = 0;
         unsafe {
             AddFontMemResourceEx(
@@ -2345,6 +2359,20 @@ pub fn selection(list: HWND) -> Option<usize> {
     (selected >= 0).then_some(selected as usize)
 }
 
+/// Whether Windows shows animations, from Settings > Accessibility > Visual effects.
+pub fn system_animations() -> bool {
+    let mut enabled = windows::core::BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut enabled as *mut windows::core::BOOL).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    enabled.as_bool()
+}
+
 pub fn work_area(owner: HWND) -> RECT {
     unsafe {
         let monitor = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
@@ -2560,6 +2588,11 @@ pub enum Field {
         label: String,
         value: String,
     },
+    /// A text box that takes the key combination pressed in it, as `Hotkey` writes it.
+    Hotkey {
+        label: String,
+        value: String,
+    },
     Check {
         label: String,
         value: bool,
@@ -2587,6 +2620,7 @@ impl Field {
             | Field::Page { label }
             | Field::Text { label, .. }
             | Field::Color { label, .. }
+            | Field::Hotkey { label, .. }
             | Field::Check { label, .. }
             | Field::Choice { label, .. }
             | Field::Style { label, .. } => label,
@@ -2595,7 +2629,9 @@ impl Field {
     /// What `form_values` returns for the field before anything is changed.
     pub fn value(&self) -> Option<String> {
         match self {
-            Field::Text { value, .. } | Field::Color { value, .. } => Some(value.clone()),
+            Field::Text { value, .. }
+            | Field::Color { value, .. }
+            | Field::Hotkey { value, .. } => Some(value.clone()),
             Field::Check { value, .. } => Some(value.to_string()),
             Field::Choice { selected, .. } => Some(selected.to_string()),
             Field::Preset {
@@ -2638,6 +2674,12 @@ impl Field {
         Self::Text {
             label: label.into(),
             value: value.to_string(),
+        }
+    }
+    pub fn hotkey(label: &str, value: &str) -> Self {
+        Self::Hotkey {
+            label: label.into(),
+            value: value.into(),
         }
     }
     pub fn color(label: &str, value: &str) -> Self {
@@ -3082,7 +3124,9 @@ fn apply_style(fields: &[Field], controls: &[Option<HWND>], index: usize) {
             continue;
         };
         match field {
-            Field::Text { .. } | Field::Color { .. } => set_text(*control, value),
+            Field::Text { .. } | Field::Color { .. } | Field::Hotkey { .. } => {
+                set_text(*control, value)
+            }
             Field::Check { .. } => {
                 send(
                     *control,
@@ -3120,7 +3164,7 @@ fn form_values(fields: &[Field], controls: &[Option<HWND>]) -> Vec<String> {
         .filter_map(|(field, control)| {
             let control = (*control)?;
             Some(match field {
-                Field::Text { .. } | Field::Color { .. } => text(control),
+                Field::Text { .. } | Field::Color { .. } | Field::Hotkey { .. } => text(control),
                 Field::Check { .. } => {
                     (send(control, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1).to_string()
                 }
@@ -3287,6 +3331,47 @@ unsafe extern "system" fn form_procedure(
         return result;
     }
     DefWindowProcW(window, code, first, second)
+}
+
+/// Turns the keys pressed in a `Field::Hotkey` into its text: a combination that can be global
+/// replaces it, and Backspace or Delete clears it. Tab, Enter and Esc still work the dialog.
+unsafe extern "system" fn hotkey_procedure(
+    edit: HWND,
+    code: u32,
+    first: WPARAM,
+    second: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    match code {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let held = |key: VIRTUAL_KEY| GetKeyState(i32::from(key.0)) < 0;
+            let modifiers = [
+                (held(VK_CONTROL), hotkey::CONTROL),
+                (held(VK_MENU), hotkey::ALT),
+                (held(VK_SHIFT), hotkey::SHIFT),
+                (held(VK_LWIN) || held(VK_RWIN), hotkey::WIN),
+            ]
+            .into_iter()
+            .filter(|(held, _)| *held)
+            .fold(0, |modifiers, (_, value)| modifiers | value);
+            let key = first.0 as u32;
+            if let Some(hotkey) = hotkey::Hotkey::new(modifiers, key) {
+                set_text(edit, &hotkey.to_string());
+            } else if key == u32::from(VK_BACK.0) || key == u32::from(VK_DELETE.0) {
+                set_text(edit, "");
+            } else {
+                return DefSubclassProc(edit, code, first, second);
+            }
+            return LRESULT(0);
+        }
+        // The text only changes through the keys above, never by typing or pasting.
+        WM_CHAR | WM_SYSCHAR | WM_PASTE | WM_CUT | WM_CLEAR | WM_CONTEXTMENU => {
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    DefSubclassProc(edit, code, first, second)
 }
 
 /// Added to a color field's control id for its swatch button.
@@ -3793,7 +3878,9 @@ pub fn form_with_preview(
             );
             let id = 100 + index as u16;
             let control = match field {
-                Field::Text { label, value } | Field::Color { label, value } => {
+                Field::Text { label, value }
+                | Field::Color { label, value }
+                | Field::Hotkey { label, value } => {
                     let label = child(
                         window,
                         w!("STATIC"),
@@ -3831,6 +3918,11 @@ pub fn form_with_preview(
                         scale(26, dpi),
                     );
                     send(control, EM_SETLIMITTEXT, WPARAM(8192), LPARAM(0));
+                    if matches!(field, Field::Hotkey { .. }) {
+                        let hint = w!("Press the keys, such as Ctrl+Alt+D");
+                        send(control, EM_SETCUEBANNER, WPARAM(1), LPARAM(hint.0 as isize));
+                        let _ = SetWindowSubclass(control, Some(hotkey_procedure), 3, 0);
+                    }
                     if swatch > 0 {
                         let button = child(
                             window,

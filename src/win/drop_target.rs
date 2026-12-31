@@ -13,7 +13,7 @@ use windows::{
         },
         UI::{Shell::*, WindowsAndMessaging::*},
     },
-    core::{Ref, implement},
+    core::{PCWSTR, Ref, implement, w},
 };
 
 /// What a drop delivers to the window it landed on.
@@ -26,6 +26,20 @@ pub struct Dropped {
     /// Screen position of the drop.
     pub point: (i32, i32),
 }
+
+/// Refuses drops on `window` while it shows something that is not a group.
+pub fn refuse(window: HWND, refused: bool) {
+    unsafe {
+        if refused {
+            let mark = HANDLE(std::ptr::without_provenance_mut(1));
+            let _ = SetPropW(window, REFUSED, Some(mark));
+        } else {
+            let _ = RemovePropW(window, REFUSED);
+        }
+    }
+}
+
+const REFUSED: PCWSTR = w!("AppStack.DropRefused");
 
 thread_local! {
     // The folder window a drag is over right now; its drop is still to come.
@@ -59,7 +73,8 @@ struct DropTarget {
 
 impl DropTarget {
     fn effect(&self, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT) -> DROPEFFECT {
-        if !self.accepted.get() {
+        let refused = !unsafe { GetPropW(HWND(self.window as *mut _), REFUSED) }.is_invalid();
+        if refused || !self.accepted.get() {
             return DROPEFFECT_NONE;
         }
         if !self.folder {

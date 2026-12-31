@@ -9,6 +9,9 @@ pub enum Action {
     Open(String),
     Edit(String),
     LaunchAll(String),
+    /// Files to add to a group the person picks, such as those Explorer's Send to passes.
+    Add(Vec<String>),
+    Launcher,
     Quit,
 }
 
@@ -59,6 +62,11 @@ impl Options {
                             .ok_or("--launch-all requires an identifier or name")?,
                     )
                 }
+                // Everything after it is a file, even one whose name starts with a dash.
+                "--add" => {
+                    options.request.action = Action::Add(arguments.by_ref().collect());
+                }
+                "--launcher" => options.request.action = Action::Launcher,
                 "--silent" => options.request.action = Action::Silent,
                 "--quit" => options.request.action = Action::Quit,
                 "--portable" => options.portable = true,
@@ -106,6 +114,18 @@ mod tests {
         .unwrap();
         assert!(matches!(options.request.action, Action::Open(name) if name == "Work tools"));
         assert_eq!(options.data_dir.unwrap(), PathBuf::from("C:\\User data"));
+    }
+
+    #[test]
+    fn added_files_take_the_rest_of_the_command_line() {
+        let options = Options::parse(
+            ["--data-dir", "C:\\Data", "--add", "C:\\a b.exe", "--quit"].map(str::to_string),
+        )
+        .unwrap();
+        assert_eq!(options.data_dir.unwrap(), PathBuf::from("C:\\Data"));
+        assert!(
+            matches!(options.request.action, Action::Add(files) if files == ["C:\\a b.exe", "--quit"])
+        );
     }
 
     #[test]

@@ -4,13 +4,18 @@ use std::{
 };
 
 fn main() {
-    for path in ["app.manifest", "build.rs", "appstack.svg", "icons"] {
+    for path in ["app.manifest", "build.rs", "appstack.svg", "icons", "fonts"] {
         println!("cargo:rerun-if-changed={path}");
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    lucide(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    lucide(&output);
+    for font in ["Inter-Regular", "SpaceGrotesk-SemiBold"] {
+        let bytes = fs::read(format!("fonts/{font}.ttf")).expect("read font");
+        fs::write(output.join(format!("{font}.z")), deflate(&bytes)).expect("write font");
+    }
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bin=AppStackClassic=delayimp.lib");
         for library in [
@@ -20,7 +25,6 @@ fn main() {
             println!("cargo:rustc-link-arg-bin=AppStackClassic=/DELAYLOAD:{library}.dll");
         }
     }
-    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for (binary, source, variable) in [(
         "AppStackClassic",
         "appstack.svg",
@@ -104,6 +108,14 @@ END
     }
 }
 
+/// Embedded data is stored compressed and inflated once, when the resident instance needs it.
+fn deflate(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(bytes).expect("compress embedded data");
+    encoder.finish().expect("compress embedded data")
+}
+
 /// Renders icons/*.svg (Lucide) into alpha masks at the pixel sizes buttons and menus use at
 /// 100-300% scaling; the app tints them with the theme's text color. lucide.rs names each icon.
 fn lucide(output: &Path) {
@@ -132,7 +144,7 @@ fn lucide(output: &Path) {
             stem.to_uppercase().replace('-', "_")
         );
     }
-    fs::write(output.join("lucide.bin"), masks).expect("write icon masks");
+    fs::write(output.join("lucide.z"), deflate(&masks)).expect("write icon masks");
     fs::write(
         output.join("lucide.rs"),
         format!(

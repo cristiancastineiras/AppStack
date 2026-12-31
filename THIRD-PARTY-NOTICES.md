@@ -15,6 +15,6 @@ are in `icons/` with their license text in `icons/Lucide-LICENSE.txt`, which is 
 copied into the installation; the build renders them into the executable.
 
 Other direct dependencies include windows-rs (MIT/Apache-2.0), serde and
-serde_json (MIT/Apache-2.0), uuid (MIT/Apache-2.0), image (MIT/Apache-2.0),
+serde_json (MIT/Apache-2.0), uuid (MIT/Apache-2.0), flate2 (MIT/Apache-2.0),
 zip (MIT), quick-xml (MIT), resvg (MPL-2.0) and ico (MIT).
 Review Cargo.lock and dependency license files before publishing a release.

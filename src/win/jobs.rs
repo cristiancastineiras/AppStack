@@ -1,4 +1,5 @@
 use super::{
+    folder,
     icons::{self, Icon, Spec},
     shell, ui,
     update::{self, Release},
@@ -22,6 +23,12 @@ pub enum Job {
     /// Makes Explorer drop its cached icons; queued after a Synchronize that rewrote them.
     RefreshIcons,
     Startup(bool),
+    SendTo(bool),
+    /// Lists a folder on disk for the popup whose window asked for it.
+    Folder {
+        popup: usize,
+        entry: Entry,
+    },
     /// Whether the user asked, so an automatic check stays quiet unless it finds something.
     CheckUpdate(bool),
     Update(Release),
@@ -39,6 +46,11 @@ pub enum Completed {
         generation: u64,
         key: u64,
         result: Result<(Icon, PathBuf), String>,
+    },
+    Folder {
+        popup: usize,
+        entry: Entry,
+        result: Result<Vec<Entry>, String>,
     },
     Error(String),
     Status(String),
@@ -123,42 +135,34 @@ pub fn group_spec(config: &Config, group: &Group, size: u32, grayscale: bool) ->
         mosaic: group.appearance.grid_icon && group.appearance.mosaic_icon,
         stack: group.appearance.grid_icon && group.appearance.stack_icon,
         grayscale,
+        thumbnail: false,
         size,
     }
 }
 
 pub fn entry_spec(config: &Config, entry: &Entry, size: u32) -> Spec {
+    let single = |paths| Spec {
+        paths,
+        composite: false,
+        mosaic: false,
+        stack: false,
+        grayscale: false,
+        thumbnail: false,
+        size,
+    };
     if !entry.icon.is_empty() {
-        Spec {
-            paths: vec![entry.icon.clone()],
-            composite: false,
-            mosaic: false,
-            stack: false,
-            grayscale: false,
-            size,
-        }
-    } else {
-        match &entry.target {
-            Target::Application(path) => Spec {
-                paths: vec![path.clone()],
-                composite: false,
-                mosaic: false,
-                stack: false,
-                grayscale: false,
-                size,
-            },
-            Target::Group(id) => config
-                .group(id)
-                .map(|group| group_spec(config, group, size, false))
-                .unwrap_or(Spec {
-                    paths: Vec::new(),
-                    composite: false,
-                    mosaic: false,
-                    stack: false,
-                    grayscale: false,
-                    size,
-                }),
-        }
+        return single(vec![entry.icon.clone()]);
+    }
+    match &entry.target {
+        Target::Application(path) => Spec {
+            // Only files listed from a folder on disk have no identifier.
+            thumbnail: entry.id.is_empty(),
+            ..single(vec![path.clone()])
+        },
+        Target::Group(id) => config
+            .group(id)
+            .map(|group| group_spec(config, group, size, false))
+            .unwrap_or_else(|| single(Vec::new())),
     }
 }
 
@@ -301,6 +305,32 @@ impl Background {
                         Ok(()) => Completed::Status(String::new()),
                         Err(error) => Completed::Error(error),
                     },
+                    Job::SendTo(enabled) => match shell::send_to(&store, enabled) {
+                        Ok(()) => Completed::Status(String::new()),
+                        Err(error) => Completed::Error(error),
+                    },
+                    // A sleeping disk or an absent network share can take many seconds.
+                    Job::Folder { popup, entry } => {
+                        let sender = sender.clone();
+                        thread::spawn(move || {
+                            let result = match &entry.target {
+                                Target::Application(path) => {
+                                    folder::read(path.as_ref(), entry.newest_first)
+                                }
+                                Target::Group(_) => Err("Expected a folder".into()),
+                            };
+                            deliver(
+                                &sender,
+                                owner,
+                                Completed::Folder {
+                                    popup,
+                                    entry,
+                                    result,
+                                },
+                            )
+                        });
+                        continue;
+                    }
                     // Network waits get their own thread so saves are never queued behind them.
                     Job::CheckUpdate(manual) => {
                         let sender = sender.clone();

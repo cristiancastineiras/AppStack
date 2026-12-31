@@ -1,5 +1,6 @@
 mod app;
 mod drop_target;
+mod folder;
 mod icons;
 mod jobs;
 pub mod shell;
@@ -160,7 +161,7 @@ pub fn run() -> Result<(), String> {
             "unknown"
         };
         println!(
-            "AppStack {} ({})\n\nappstack [--group ID|NAME] [--edit ID|NAME] [--launch-all ID|NAME]\n         [--silent] [--quit] [--portable] [--data-dir DIRECTORY]\n         [--check] [--list]",
+            "AppStack {} ({})\n\nappstack [--group ID|NAME] [--edit ID|NAME] [--launch-all ID|NAME]\n         [--launcher] [--add FILE...] [--silent] [--quit] [--portable] [--data-dir DIRECTORY]\n         [--check] [--list]",
             update::CURRENT,
             arch
         );
@@ -268,6 +269,10 @@ pub fn run() -> Result<(), String> {
         return Ok(());
     }
     startup_stage!("single_instance");
+    if matches!(options.request.action, appstack::command::Action::Quit) {
+        // Nothing is running. Setup calls this, so an invalid configuration must not stop it.
+        return Ok(());
+    }
     update::clean_up(&executable);
     unsafe {
         let _ = ResetEvent(instance.ready);
